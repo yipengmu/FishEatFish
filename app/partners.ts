@@ -74,7 +74,7 @@ export const partners = [
     observation: "先找黑背白腹，再找眼睛后方的白斑。群体成员会用叫声互相联系。",
     question: "我国哪里有拍到虎鲸群的记录？", answer: "大连长山群岛", other: "广州白云山溪流",
     source: [{ title: "央视新闻 · 长山群岛虎鲸观测记录", url: "https://news.cri.cn/20250630/a2e17193-ab62-bd00-4ce0-b199a7903072.html" }, {title:"NOAA Fisheries · 虎鲸", url:"https://www.fisheries.noaa.gov/species/killer-whale"}],
-    skill: "同伴呼应", icon: "♫", cooldown: 8, duration: 3000, effect: "呼唤同伴，把可捕食的小鱼赶到你前方。",
+    skill: "幻影冲击", icon: "✦", cooldown: 8, duration: 1500, effect: "六只虎鲸幻影分三波向前冲锋，撞到鱼就直接击倒，即使对方等级更高。冲锋期间，虎鲸免受鱼的攻击。",
   },
   {
     id: "whitetip", name: "远洋白鳍鲨", collection: "远洋伙伴", title: "热带和亚热带 · 远洋表层", group: "软骨鱼",
@@ -90,7 +90,7 @@ export const partners = [
     observation: "先找到身体两侧的长胸鳍，再看头顶。鲸用头顶的呼吸孔换气。",
     question: "座头鲸要游到哪里换气？", answer: "水面", other: "海床",
     source: [{title:"NOAA Fisheries · 座头鲸", url:"https://www.fisheries.noaa.gov/species/humpback-whale"}],
-    skill: "浮海换气", icon: "↑", cooldown: 8, duration: 2200, effect: "自动浮到海面换气，恢复一格体力，再潜回水中。",
+    skill: "撞鱼", icon: "✦", cooldown: 8, duration: 800, effect: "沿朝向快速冲刺 0.8 秒，撞开前方碰到的鱼。",
   },
   {
     id: "mosasaur", name: "沧龙", collection: "史前海洋", title: "晚白垩世 · 化石复原", group: "史前爬行动物",

@@ -2,6 +2,13 @@
 export const DEPTH_METRES = 30;
 export const VIEW_METRES = 8;
 export const WORLD_VIEW = 100 * VIEW_METRES / DEPTH_METRES;
+// X uses viewport widths of 100 units. Keep room ahead while swimming either way.
+export function followHorizontal(playerX: number, cameraLeft: number) {
+  return Math.max(playerX - 68, Math.min(cameraLeft, playerX - 24));
+}
+
+const JUMP_GRAVITY = 27;
+
 export function cameraTop(y: number) {
   return Math.max(-8, Math.min(102 - WORLD_VIEW, y - WORLD_VIEW / 2));
 }
@@ -9,8 +16,25 @@ export function screenY(worldY: number, playerY: number) {
   return (worldY - cameraTop(playerY)) * 100 / WORLD_VIEW;
 }
 
-export function jumpHeight(seconds: number) {
-  return Math.max(0, 4 * seconds - 4 * seconds * seconds);
+type SwimVelocity = { x: number; y: number };
+
+export function createSurfaceJump(x: number, velocity: SwimVelocity, facing: number) {
+  const riseSpeed = Math.min(18, Math.max(15, -velocity.y * 1.35));
+  const duration = 2 * riseSpeed / JUMP_GRAVITY;
+  const direction = Math.abs(velocity.x) >= 1 ? Math.sign(velocity.x) : facing;
+  const forwardSpeed = Math.min(32, Math.max(8, Math.abs(velocity.x) * 1.65));
+  return { x, riseSpeed, horizontalSpeed: direction * forwardSpeed, duration };
+}
+
+export function surfaceJumpAt(jump: ReturnType<typeof createSurfaceJump>, seconds: number) {
+  const time = Math.min(seconds, jump.duration);
+  const landed = time === jump.duration;
+  return {
+    x: jump.x + jump.horizontalSpeed * time,
+    y: landed ? 0 : JUMP_GRAVITY * time ** 2 / 2 - jump.riseSpeed * time,
+    verticalSpeed: JUMP_GRAVITY * time - jump.riseSpeed,
+    landed,
+  };
 }
 
 export function growthLevel(xp: number) {
@@ -26,11 +50,13 @@ export function levelStart(level: number) {
 export function growthStage(level: number) {
   return Math.floor((level - 1) / 3);
 }
+export function playerSizeScale(level: number) {
+  // Early levels are easy to distinguish, while long-running saves still fit the viewport.
+  return 1 + .48 * (1 - .8 ** (Math.max(1, level) - 1));
+}
 export function canLure(preyLevel: number, playerLevel: number) {
   return preyLevel <= playerLevel;
 }
-
-type SwimVelocity = { x: number; y: number };
 
 export function patrolVelocity(speed: number, phase: number, age: number, x: number, y: number): SwimVelocity {
   const beat = age * .85 + phase;

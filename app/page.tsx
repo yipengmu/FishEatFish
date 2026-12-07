@@ -2,36 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { partners as FISH_CHOICES, type PlayerFishId } from "./partners";
-import { blocksAttack, isWeakerFishOnScreen } from "./skill-rules";
-import { DEPTH_METRES, VIEW_METRES, WORLD_VIEW, screenY, jumpHeight, growthLevel, growthStage, levelStart, evasionOnApproach, type Evasion, limitSwimSlope, patrolVelocity, steerFish } from "./ocean-rules";
+import { blocksAttack, createOrcaPhantoms, isHumpbackRamHit, isOrcaPhantomHit, isWeakerFishOnScreen, ORCA_PHANTOM_COUNT, orcaPhantomSweeps, type OrcaPhantom } from "./skill-rules";
+import { DEPTH_METRES, VIEW_METRES, WORLD_VIEW, followHorizontal, screenY, createSurfaceJump, surfaceJumpAt, growthLevel, growthStage, levelStart, playerSizeScale, evasionOnApproach, limitSwimSlope, patrolVelocity, steerFish } from "./ocean-rules";
 import { KnowledgeLibrary } from "./knowledge-library";
 import { isLocalFish, speciesProfile, type SpeciesId } from "./fish-archive";
 import { RoundDiscovery, SpeciesCard } from "./round-discovery";
-import { Waterscape, seaNames, type Sea } from "./waterscape";
+import { Waterscape } from "./waterscape";
+import { WaterMap } from "./water-map";
+import { defaultRegionForPartner, waterRegions, type WaterRegion } from "./water-regions";
+import { commonFishCount, makeFish, makeItem, WORLD_SPEED_SCALE, type Entity } from "./game-entities";
 import QRCode from "qrcode";
 
 type Stage = "menu" | "select" | "playing" | "paused" | "over" | "won";
-type EntityKind = "cookie" | "fish" | "treasure" | "crustacean" | "rock";
-
-
-type Entity = {
-  id: number;
-  kind: EntityKind;
-  species?: SpeciesId;
-  level: number;
-  x: number;
-  y: number;
-  vx: number;
-  size: number;
-  phase: number;
-  swim?: { age: number; velocity: { x: number; y: number }; facing: number; pitch: number };
-  alertSwimmer?: boolean;
-  dodge?: Evasion;
-  familiarAt: number;
-
-};
-
 type Snapshot = {
+  region: WaterRegion;
+  cameraLeft: number;
   player: { x: number; y: number };
   entities: Entity[];
   score: number;
@@ -39,7 +24,7 @@ type Snapshot = {
   seenSpecies: string[];
 };
 
-type CollectSound = "cookie" | "fish";
+type CollectSound = "item" | "fish";
 
 type SkillCast = {
   startedAt: number;
@@ -47,7 +32,13 @@ type SkillCast = {
 };
 
 const PLAYER_SPEED = 16;
-const WORLD_SPEED_SCALE = 0.72;
+const START_DEPTH = 52;
+const TERRAIN_PARALLAX = [["shore", .18], ["distance", .38], ["bed", .8], ["kelp", 1]] as const;
+const WATER_PARALLAX = [
+  ["light", .36, .12],
+  ["current", .68, .23],
+  ["particles", 1.05, .38],
+] as const;
 const JOYSTICK_MAX_TRAVEL_RATIO = 0.22;
 const TOUCH_RESPONSE_EXPONENT = 0.62;
 const OCEAN_POINTER_DEAD_ZONE = 0.75;
@@ -56,49 +47,8 @@ const SKILL_CAST_VISUAL_MS = 1000;
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
-function usesRiverScene(role: PlayerFishId) {
-  return role === "alligator" || role === "sucker" || role === "minnow" || role === "sturgeon";
-}
-
-const riverFish = ["crucian", "silvercarp", "grasscarp", "crucian", "sucker", "sturgeon"] as const;
-const seaFish = ["anchovy", "mullet", "jackmackerel", "croaker", "hairtail", "whitetip"] as const;
-
-function makeEntity(id: number, index: number, now: number, playerLevel = 1, role: PlayerFishId = "sturgeon"): Entity {
-  if (index < 5) {
-    return {
-      id,
-      kind: "cookie",
-      level: 0,
-      x: 30 + Math.random() * 72,
-      y: 16 + Math.random() * 70,
-      vx: (-2.5 - Math.random() * 2) * WORLD_SPEED_SCALE,
-      size: 32,
-      phase: Math.random() * 6,
-      familiarAt: now,
-    };
-  }
-
-  const fishIndex = index - 5;
-  const species = usesRiverScene(role) ? riverFish : seaFish;
-  const fishLevels = [1, 1, 2, 2, 3, 4];
-  const baseLevel = fishLevels[fishIndex % fishLevels.length];
-  const level = baseLevel + Math.max(0, playerLevel - 3);
-
-  return {
-    id,
-    kind: "fish",
-    alertSwimmer: baseLevel >= 3,
-    species: species[fishIndex % species.length],
-    level,
-    x: 44 + Math.random() * 68,
-    y: 13 + Math.random() * 73,
-    swim: { age: 0, velocity: { x: -3, y: 0 }, facing: -1, pitch: 0 },
-    vx: (-3 - baseLevel * 0.65 - Math.random() * 1.8) * WORLD_SPEED_SCALE,
-    size: 42 + baseLevel * 12,
-    phase: Math.random() * 6,
-    familiarAt: level === 1 ? now : now + 2200 + Math.random() * 1200,
-  };
-}
+// Each repeated tile is half the width and height of its CSS layer.
+const waterOffset = (distance: number) => `${(-50 * (distance - Math.floor(distance))).toFixed(3)}%`;
 
 function Fish({
   species = "coral",
@@ -156,7 +106,9 @@ export default function Home() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [stage, setStage] = useState<Stage>("menu");
   const [snapshot, setSnapshot] = useState<Snapshot>({
-    player: { x: 24, y: 52 },
+    region: "zhejiang",
+    cameraLeft: 0,
+    player: { x: 24, y: START_DEPTH },
     entities: [],
     score: 0,
     level: 1,
@@ -165,12 +117,12 @@ export default function Home() {
   const [bestScore, setBestScore] = useState(0);
   const [soundOn, setSoundOn] = useState(true);
   const [guideVisible, setGuideVisible] = useState(false);
-  const [levelFlash, setLevelFlash] = useState<{ level: number; species?: SpeciesId }>();
+  const [levelFlash, setLevelFlash] = useState<{ level: number }>();
+  const [catchNotice, setCatchNotice] = useState<{ species: SpeciesId; level: number; expiresAt: number }>();
   const lastCollectedFish = useRef<SpeciesId | undefined>(undefined);
   const [treasureSpecies, setTreasureSpecies] = useState<SpeciesId>("anchovy");
   const [shareUrl, setShareUrl] = useState("");
   const [selectedFish, setSelectedFish] = useState<PlayerFishId>("sturgeon");
-  const [sea, setSea] = useState<Sea>("east");
   const [splash, setSplash] = useState<{ time: number; x: number; landing: boolean }>();
   const [skillClock, setSkillClock] = useState(0);
   const [skillCooldownEnd, setSkillCooldownEnd] = useState(0);
@@ -181,7 +133,7 @@ export default function Home() {
   const [whaleHealth, setWhaleHealth] = useState(2);
   const healthRef = useRef(2);
   const lastHitRef = useRef(-Infinity);
-  const diveOriginRef = useRef(50);
+  const rammedFishRef = useRef(new Set<number>());
   const gameTime = useRef(0);
   const [attacker, setAttacker] = useState<SpeciesId>();
   const [discoveries, setDiscoveries] = useState<string[]>([]);
@@ -189,13 +141,15 @@ export default function Home() {
   const experience = useRef<Partial<Record<PlayerFishId, number>>>({});
   const [growthBook, setGrowthBook] = useState<Partial<Record<PlayerFishId, number>>>({});
   const [previewNext, setPreviewNext] = useState(false);
-  const jumpStart = useRef<number | null>(null);
+  const surfaceJumpRef = useRef<(ReturnType<typeof createSurfaceJump> & { startedAt: number }) | null>(null);
   const facing = useRef(1);
   const pitch = useRef(0);
   const depthLabel = useRef<HTMLSpanElement | null>(null);
 
   const stageRef = useRef<Stage>(stage);
-  const playerRef = useRef({ x: 24, y: 52 });
+  const regionRef = useRef<WaterRegion>(snapshot.region);
+  const playerRef = useRef({ x: 24, y: START_DEPTH });
+  const cameraLeftRef = useRef(0);
   const entitiesRef = useRef<Entity[]>([]);
   const scoreRef = useRef(0);
   const levelRef = useRef(1);
@@ -210,7 +164,12 @@ export default function Home() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const oceanRef = useRef<HTMLElement | null>(null);
+  const waterMotionRef = useRef<HTMLDivElement | null>(null);
   const playerElementRef = useRef<HTMLDivElement | null>(null);
+  const playerBodyRef = useRef<HTMLSpanElement | null>(null);
+  const phantomElementsRef = useRef<(HTMLSpanElement | null)[]>([]);
+  const orcaChargeRef = useRef<{ startedAt: number; facing: number; phantoms: OrcaPhantom[] } | null>(null);
+  const biteAnimationRef = useRef<Animation | null>(null);
   const entityElementsRef = useRef(new Map<number, HTMLDivElement>());
   const joystickKnobRef = useRef<HTMLDivElement | null>(null);
   const oceanSizeRef = useRef({ width: 0, height: 0 });
@@ -344,7 +303,7 @@ export default function Home() {
         master.gain.value = 0.65;
         master.connect(context.destination);
 
-        if (kind === "cookie") {
+        if (kind === "item") {
           const crunch = context.createBufferSource();
           const buffer = context.createBuffer(1, context.sampleRate * 0.055, context.sampleRate);
           const noise = buffer.getChannelData(0);
@@ -453,6 +412,8 @@ export default function Home() {
 
   const syncSnapshot = useCallback(() => {
     setSnapshot({
+      region: regionRef.current,
+      cameraLeft: cameraLeftRef.current,
       player: { ...playerRef.current },
       entities: [...entitiesRef.current],
       score: scoreRef.current,
@@ -469,11 +430,27 @@ export default function Home() {
     const height = oceanSizeRef.current.height || ocean.clientHeight;
     if (!width || !height) return;
 
+    const cameraLeft = cameraLeftRef.current;
+    ocean.style.setProperty("--camera-x", `${cameraLeft}%`);
+    for (const [layer, factor] of TERRAIN_PARALLAX) {
+      // Each strip repeats after two viewport widths (an original and its reflection).
+      const phase = ((cameraLeft * factor % 200) + 200) % 200;
+      ocean.style.setProperty(`--scroll-${layer}`, `${-phase / 3}%`);
+    }
     const depth = playerRef.current.y;
-    ocean.style.setProperty("--surface", `${screenY(0, depth)}%`);
+    const surface = screenY(0, depth);
+    ocean.style.setProperty("--surface", `${surface}%`);
     ocean.style.setProperty("--bottom", `${screenY(100, depth)}%`);
     ocean.style.setProperty("--silt", String(clamp((depth - 62) / 36, 0, 1)));
     ocean.style.setProperty("--depth-shade", String(Math.max(0, depth) * .0035));
+    const waterMotion = waterMotionRef.current;
+    if (waterMotion) {
+      const cameraDepth = (screenY(0, START_DEPTH) - surface) / 100;
+      for (const [layer, horizontal, vertical] of WATER_PARALLAX) {
+        waterMotion.style.setProperty(`--water-shift-${layer}`,
+          `${waterOffset(cameraLeft / 100 * horizontal)}, ${waterOffset(cameraDepth * vertical)}`);
+      }
+    }
     if (depthLabel.current) depthLabel.current.textContent = depth < 0 ? "跃出水面" : `水深 ${(depth * DEPTH_METRES / 100).toFixed(1)} 米`;
     playerElementRef.current?.style.setProperty("--facing", String(facing.current));
     const mudWake = clamp((depth - 84) / 12, 0, 1) * Math.min(1, Math.hypot(inputRef.current.x, inputRef.current.y));
@@ -483,10 +460,24 @@ export default function Home() {
       if (!element) return;
       element.style.left = "0px";
       element.style.top = "0px";
-      element.style.transform = `translate3d(${(x / 100) * width}px, ${screenY(y, depth) * height / 100}px, 0) translate(-50%, -50%)`;
+      element.style.transform = `translate3d(${((x - cameraLeft) / 100) * width}px, ${screenY(y, depth) * height / 100}px, 0) translate(-50%, -50%)`;
     };
 
     move(playerElementRef.current, playerRef.current.x, playerRef.current.y);
+    const charge = orcaChargeRef.current;
+    if (charge && phantomElementsRef.current.length) {
+      const sweeps = orcaPhantomSweeps(charge.phantoms, gameTime.current - charge.startedAt);
+      for (const element of phantomElementsRef.current) {
+        element?.style.setProperty("opacity", "0");
+      }
+      for (const { index, x, y, opacity } of sweeps) {
+        const element = phantomElementsRef.current[index];
+        if (!element) continue;
+        move(element, x, y);
+        element.style.setProperty("--phantom-facing", String(charge.facing));
+        element.style.opacity = String(opacity);
+      }
+    }
     for (const entity of entities) {
       const element = entityElementsRef.current.get(entity.id) ?? null;
       move(element, entity.x, entity.y);
@@ -543,7 +534,7 @@ export default function Home() {
       scoreRef.current = finalScore;
       if (result === "won") {
         gainExperience(500);
-        setTreasureSpecies(lastCollectedFish.current ?? (usesRiverScene(selectedFishRef.current) ? "silvercarp" : "anchovy"));
+        setTreasureSpecies(lastCollectedFish.current ?? (waterRegions[regionRef.current].habitat === "river" ? "silvercarp" : "anchovy"));
       }
       const nextBest = Math.max(bestScore, finalScore);
       setBestScore(nextBest);
@@ -562,19 +553,23 @@ export default function Home() {
     [bestScore, gainExperience, playTone, syncSnapshot],
   );
 
-  const resetGame = useCallback(() => {
+  const resetGame = useCallback((region: WaterRegion) => {
     requestFullscreen();
+    regionRef.current = region;
     const now = 0;
     gameTime.current = now;
     healthRef.current = 2;
     setWhaleHealth(2);
     setAttacker(undefined);
     lastCollectedFish.current = undefined;
+    setCatchNotice(undefined);
+    biteAnimationRef.current?.cancel();
     lastHitRef.current = -Infinity;
-    playerRef.current = { x: 24, y: 52 };
+    playerRef.current = { x: 24, y: START_DEPTH };
+    cameraLeftRef.current = 0;
     scoreRef.current = 0;
     levelRef.current = growthLevel(experience.current[selectedFish] ?? 0);
-    jumpStart.current = null;
+    surfaceJumpRef.current = null;
     setSplash(undefined);
     facing.current = 1;
     pitch.current = 0;
@@ -583,12 +578,17 @@ export default function Home() {
     selectedFishRef.current = selectedFish;
     skillCooldownEndRef.current = 0;
     skillActiveUntilRef.current = 0;
+    orcaChargeRef.current = null;
     nextIdRef.current = 20;
-    entitiesRef.current = Array.from({ length: 11 }, (_, index) =>
-      makeEntity(index + 1, index, now, levelRef.current, selectedFish),
+    const { habitat } = waterRegions[region];
+    entitiesRef.current = Array.from({ length: commonFishCount + 6 }, (_, index) =>
+      makeFish(index + 1, index, now, levelRef.current, habitat),
     );
+    if (selectedFish === "minnow") {
+      entitiesRef.current.push(makeItem(nextIdRef.current++, "crustacean", now), makeItem(nextIdRef.current++, "crustacean", now));
+    }
     if (selectedFish === "mosasaur") {
-      entitiesRef.current.push({ ...makeEntity(nextIdRef.current++, 0, now), kind: "rock", x: 40, y: 54, size: 48 });
+      entitiesRef.current.push({ ...makeItem(nextIdRef.current++, "rock", now), x: 40, y: 54, size: 48 });
     }
     inputRef.current = { x: 0, y: 0 };
     paintStick({ x: 0, y: 0 });
@@ -612,7 +612,7 @@ export default function Home() {
   const activateSkill = useCallback(() => {
     if (stageRef.current !== "playing") return;
     const now = gameTime.current + Math.max(0, performance.now() - lastFrameRef.current);
-    if (now < skillCooldownEndRef.current || jumpStart.current !== null) return;
+    if (now < skillCooldownEndRef.current || surfaceJumpRef.current !== null) return;
 
     const fish = FISH_CHOICES.find((item) => item.id === selectedFishRef.current) ?? FISH_CHOICES[0];
     skillCooldownEndRef.current = now + fish.cooldown * 1000;
@@ -629,7 +629,8 @@ export default function Home() {
     if (fish.id === "hairtail") {
       const ocean = oceanSizeRef.current;
       entitiesRef.current = entitiesRef.current.filter(entity => {
-        const visibleFish = { ...entity, size: ocean.height / VIEW_METRES, y: screenY(entity.y, player.y) };
+        const size = entityElementsRef.current.get(entity.id)?.offsetWidth || ocean.height / VIEW_METRES;
+        const visibleFish = { ...entity, size, x: entity.x - cameraLeftRef.current, y: screenY(entity.y, player.y) };
         if (!isWeakerFishOnScreen(visibleFish, levelRef.current, ocean)) return true;
         targets.push({ x: entity.x, y: entity.y });
         return false;
@@ -638,10 +639,10 @@ export default function Home() {
     } else if (fish.id === "sucker") {
       for (let i = 0; i < 3; i++) {
         const location = {
-          x: clamp(player.x + facing.current * (5 + i * 4), 8, 94), y: clamp(player.y + (i - 1) * 6, 12, 86),
+          x: player.x + facing.current * (5 + i * 4), y: clamp(player.y + (i - 1) * 6, 12, 86),
         };
         targets.push(location);
-        entitiesRef.current.push({ ...makeEntity(nextIdRef.current++, 0, now), ...location, kind: "crustacean" });
+        entitiesRef.current.push({ ...makeItem(nextIdRef.current++, "crustacean", now), ...location });
       }
     } else if (fish.id === "croaker") {
       entitiesRef.current = entitiesRef.current.map(entity => {
@@ -651,13 +652,24 @@ export default function Home() {
         return { ...entity, x: entity.x + (entity.x >= player.x ? 10 : -10) };
       });
       setSkillMessage(targets.length ? `声波推开了 ${targets.length} 条鱼` : "周围没有鱼，向鱼群游近些");
+    } else if (fish.id === "orca") {
+      setGuideVisible(false);
+      const { width, height } = oceanSizeRef.current;
+      const direction = Math.abs(inputRef.current.x) > .05 ? Math.sign(inputRef.current.x) : facing.current;
+      orcaChargeRef.current = {
+        startedAt: now,
+        facing: direction,
+        phantoms: createOrcaPhantoms(player, direction, VIEW_METRES * Math.max(1, width) / Math.max(1, height), DEPTH_METRES, fish.duration),
+      };
     } else if (fish.id === "humpback") {
-      diveOriginRef.current = player.y;
+      rammedFishRef.current.clear();
+      const horizontal = inputRef.current.x;
+      if (Math.abs(horizontal) > .05) facing.current = Math.sign(horizontal);
     } else if (fish.id === "mosasaur") {
       entitiesRef.current = entitiesRef.current.map(entity => {
         if (entity.kind !== "rock" || Math.hypot(entity.x - player.x, entity.y - player.y) > 28) return entity;
         targets.push({ x: entity.x, y: entity.y });
-        return { ...entity, kind: "cookie", x: player.x, y: player.y };
+        return { ...entity, kind: "fossil", x: player.x, y: player.y };
       });
       setSkillMessage(targets.length ? "发现化石！" : "靠近碎石再摆尾");
     }
@@ -691,51 +703,64 @@ export default function Home() {
       const dt = Math.min(0.035, elapsed / 1000);
       const role = selectedFishRef.current;
       const active = now < skillActiveUntilRef.current;
+      const attackBlocked = blocksAttack(role, now, skillActiveUntilRef.current);
       lastFrameRef.current = wallTime;
       const input = inputRef.current;
       const sprint = role === "sturgeon" && active;
+      const ramming = role === "humpback" && active;
       const current = role === "whitetip" && !active && playerRef.current.y > 36 && playerRef.current.y < 66 ? -6 : 0;
-      const speed = PLAYER_SPEED * (sprint ? 2.6 : 1);
-      const horizontal = sprint && !input.x && !input.y ? facing.current : input.x;
+      const speed = PLAYER_SPEED * (sprint || ramming ? 2.6 : 1);
+      const horizontal = ramming || (sprint && !input.x && !input.y) ? facing.current : input.x;
+      const vertical = ramming ? 0 : input.y;
       const swimmer = playerRef.current;
-      const previousDepth = swimmer.y;
-      if (jumpStart.current !== null) {
-        const seconds = (now - jumpStart.current) / 1000;
-        swimmer.y = -jumpHeight(seconds) * 100 / DEPTH_METRES;
-        if (seconds >= 1) {
-          jumpStart.current = null;
+      const jump = surfaceJumpRef.current;
+      if (jump) {
+        const position = surfaceJumpAt(jump, (now - jump.startedAt) / 1000);
+        swimmer.x = position.x;
+        swimmer.y = position.y;
+        const { width, height } = oceanSizeRef.current;
+        const tangent = Math.atan2(position.verticalSpeed * height / WORLD_VIEW, Math.abs(jump.horizontalSpeed) * width / 100);
+        pitch.current = clamp(tangent * 180 / Math.PI, -55, 55);
+        if (position.landed) {
+          surfaceJumpRef.current = null;
           splashAt(true, swimmer.x, now);
           swimmer.y = 1;
         }
       } else {
+        const previousDepth = swimmer.y;
         if (Math.abs(horizontal) > .05) facing.current = Math.sign(horizontal);
-        swimmer.x = clamp(swimmer.x + (horizontal * speed + current) * dt, 4, 96);
-        swimmer.y = clamp(swimmer.y + input.y * speed * dt, 0, 100);
-        if (role === "humpback" && active) {
-          const progress = 1 - (skillActiveUntilRef.current - now) / 2200;
-          swimmer.y = diveOriginRef.current * (1 - Math.sin(Math.PI * progress));
-          if (progress >= .5 && healthRef.current < 2) {
-            healthRef.current = 2;
-            setWhaleHealth(2);
-          }
-        } else if (swimmer.y === 0 && input.y < 0) {
-          jumpStart.current = now;
+        const velocity = { x: horizontal * speed + current, y: vertical * speed };
+        swimmer.x += velocity.x * dt;
+        swimmer.y = clamp(swimmer.y + velocity.y * dt, 0, 100);
+        const diveAngle = clamp((swimmer.y - previousDepth) / Math.max(.001, dt), -28, 28);
+        pitch.current += (diveAngle - pitch.current) * Math.min(1, dt * 9);
+        if (swimmer.y === 0 && vertical < 0) {
+          const launch = createSurfaceJump(swimmer.x, velocity, facing.current);
+          facing.current = Math.sign(launch.horizontalSpeed) || facing.current;
+          surfaceJumpRef.current = { ...launch, startedAt: now };
           splashAt(false, swimmer.x, now);
         }
       }
-      const diveAngle = clamp((swimmer.y - previousDepth) / Math.max(.001, dt), -28, 28);
-      pitch.current += (diveAngle - pitch.current) * Math.min(1, dt * 9);
-      const airborne = jumpStart.current !== null;
+      const cameraLeft = followHorizontal(swimmer.x, cameraLeftRef.current);
+      cameraLeftRef.current = cameraLeft;
+      const airborne = surfaceJumpRef.current !== null;
 
       let collectedScore = 0;
+      let caughtFish: { species: SpeciesId; level: number } | undefined;
+      let playerCaughtFish = false;
       let eatenBy: SpeciesId | undefined;
       let won = false;
       let presentationChanged = false;
       const player = playerRef.current;
+      const ramTargets: SkillCast["targets"] = [];
+      const charge = orcaChargeRef.current;
+      const phantomSweeps = charge
+        ? orcaPhantomSweeps(charge.phantoms, now - charge.startedAt, now - charge.startedAt - elapsed)
+        : [];
 
       const nextEntities: Entity[] = [];
       for (const entity of entitiesRef.current) {
-        if (entity.kind === "crustacean" && !active) {
+        if (entity.kind === "crustacean" && role === "sucker" && !active) {
           presentationChanged = true;
           continue;
         }
@@ -746,33 +771,27 @@ export default function Home() {
         };
 
         if (next.kind === "fish" && next.species && entity.swim) {
-          if (now >= next.familiarAt && !seenRef.current.has(next.species)) {
+          if (next.commonSlot === undefined && now >= next.familiarAt && !seenRef.current.has(next.species)) {
             seenRef.current.add(next.species);
             presentationChanged = true;
           }
-          const unknown = !seenRef.current.has(next.species);
+          const unknown = next.commonSlot === undefined && !seenRef.current.has(next.species);
           const dangerous = next.level > levelRef.current || unknown;
           const dx = player.x - entity.x;
           const dy = player.y - entity.y;
           const distance = Math.hypot(dx, dy);
           const age = entity.swim.age + dt;
-          let target = patrolVelocity(-entity.vx, entity.phase, age, entity.x, entity.y);
+          let target = patrolVelocity(-entity.vx, entity.phase, age, entity.x - cameraLeft, entity.y);
           const { width, height } = oceanSizeRef.current;
           const aspect = width / Math.max(1, height);
           const slopeScale = aspect * WORLD_VIEW / 100;
           const advanced = entity.alertSwimmer;
-          const canReact = !airborne && !blocksAttack(role, now, skillActiveUntilRef.current);
-          const lured = role === "orca" && active && !dangerous;
-          if (!lured && advanced && canReact) {
+          const canReact = !airborne && !(role === "alligator" && active);
+          if (advanced && canReact) {
             next.dodge = evasionOnApproach(next.dodge, now, dx, dy, entity.y, entity.swim.facing,
-              { x: horizontal, y: input.y }, slopeScale);
+              { x: horizontal, y: vertical }, slopeScale);
           }
-          if (lured) {
-            target = {
-              x: clamp((clamp(player.x + 7, 6, 94) - entity.x) * 1.6, -24, 24),
-              y: clamp(dy * 1.6, -18, 18),
-            };
-          } else if (canReact && next.dodge && now - next.dodge.start < 760) {
+          if (canReact && next.dodge && now - next.dodge.start < 760) {
             const burst = -entity.vx * 2.2;
             target = { x: next.dodge.direction * burst, y: next.dodge.rise * burst * slopeScale * .5 };
           } else if (canReact && dangerous && distance < 38 && Math.abs(dx) * slopeScale > Math.abs(dy) * .6 && distance > .1) {
@@ -782,7 +801,7 @@ export default function Home() {
               y: target.y * .24 + dy / distance * chase * lunge };
           }
           const steered = steerFish(entity.swim.velocity, target, dt);
-          const velocity = lured ? steered : limitSwimSlope(steered, aspect, advanced ? 25 : 12);
+          const velocity = limitSwimSlope(steered, aspect, advanced ? 25 : 12);
           const swimFacing = Math.abs(velocity.x) > .65 ? Math.sign(velocity.x) : entity.swim.facing;
           const angle = Math.atan2(velocity.y * height / WORLD_VIEW, Math.max(.5, Math.abs(velocity.x)) * width / 100);
           const tilt = swimFacing * clamp(angle * 180 / Math.PI, -27, 27);
@@ -795,10 +814,11 @@ export default function Home() {
         }
 
         next.y = clamp(next.y, .8, 99.2);
-        if (next.x < -10) {
+        const screenX = next.x - cameraLeft;
+        if (screenX < -24 || screenX > 124) {
           next = {
             ...next,
-            x: 104 + Math.random() * 16,
+            x: cameraLeft + (screenX < 0 ? 104 + Math.random() * 16 : -4 - Math.random() * 16),
             y: 14 + Math.random() * 72,
             dodge: undefined,
             phase: next.swim ? Math.random() * 6 : next.phase,
@@ -813,18 +833,39 @@ export default function Home() {
         const dx = player.x - next.x;
         const dy = player.y - next.y;
         const {width, height} = oceanSizeRef.current;
-        const dxMetres = dx * VIEW_METRES * width / Math.max(1, height) / 100;
+        const widthMetres = VIEW_METRES * width / Math.max(1, height);
+        const dxMetres = dx * widthMetres / 100;
         const dyMetres = dy * DEPTH_METRES / 100;
         const distance = Math.hypot(dxMetres, dyMetres);
         const hitRadius = next.kind === "treasure" ? .9 : .65;
-        const filtering = role === "minnow" && active && next.kind === "cookie" && dxMetres * facing.current <= 0 && Math.abs(dxMetres) < 3 && Math.abs(dyMetres) < 1;
-        if (!airborne && (distance < hitRadius || filtering)) {
-          if (next.kind === "rock") {
-            player.x = clamp(next.x + (dx >= 0 ? hitRadius : -hitRadius), 6, 94);
+        const filtering = role === "minnow" && active && next.kind === "crustacean" && dxMetres * facing.current <= 0 && Math.abs(dxMetres) < 3 && Math.abs(dyMetres) < 1;
+        if (!airborne && ramming && next.kind === "fish") {
+          if (rammedFishRef.current.has(next.id)) {
+            nextEntities.push(next);
+            continue;
           }
-          if (next.kind === "cookie" || next.kind === "crustacean") {
+          if (isHumpbackRamHit(dxMetres, dyMetres, facing.current)) {
+            rammedFishRef.current.add(next.id);
+            ramTargets.push({ x: next.x, y: next.y });
+            const knockbackMetres = 1.8;
+            const knockback = knockbackMetres * 100 * height / Math.max(1, VIEW_METRES * width);
+            nextEntities.push({ ...next, x: next.x + facing.current * knockback });
+            continue;
+          }
+        }
+        const fishCanBeCaught = next.kind === "fish" && next.species !== undefined && next.level <= levelRef.current &&
+          (next.commonSlot !== undefined || seenRef.current.has(next.species));
+        const phantomCaughtFish = phantomSweeps.length > 0 && isOrcaPhantomHit(next, phantomSweeps, {
+          cameraLeft, widthMetres, depthMetres: DEPTH_METRES, fishScreenY: screenY(next.y, player.y),
+        });
+        const playerContact = !airborne && (distance < hitRadius || filtering);
+        if (playerContact || phantomCaughtFish) {
+          if (next.kind === "rock") {
+            player.x = next.x + (dx >= 0 ? hitRadius : -hitRadius);
+          }
+          if (next.kind === "fossil" || next.kind === "crustacean") {
             collectedScore += 30;
-            playCollectSound("cookie");
+            playCollectSound("item");
             continue;
           }
           if (next.kind === "treasure") {
@@ -832,10 +873,8 @@ export default function Home() {
             continue;
           }
           if (next.kind === "fish" && next.species) {
-            const dangerous =
-              next.level > levelRef.current || !seenRef.current.has(next.species);
-            if (dangerous) {
-              if (blocksAttack(role, now, skillActiveUntilRef.current)) {
+            if (!phantomCaughtFish && !fishCanBeCaught) {
+              if (attackBlocked) {
                 nextEntities.push(next);
                 continue;
               }
@@ -853,8 +892,11 @@ export default function Home() {
               eatenBy = next.species;
               break;
             }
+            caughtFish = { species: next.species, level: next.level };
+            playerCaughtFish ||= playerContact && fishCanBeCaught;
             lastCollectedFish.current = next.species;
-            collectedScore += 45 + Math.min(next.level, 4) * 35;
+            seenRef.current.add(next.species);
+            collectedScore += next.commonSlot !== undefined ? 30 : 45 + Math.min(next.level, 4) * 35;
             playCollectSound("fish", Math.min(next.level, 4));
             continue;
           }
@@ -863,20 +905,39 @@ export default function Home() {
         nextEntities.push(next);
       }
 
+      if (ramTargets.length) {
+        setSkillCast(cast => cast && { ...cast, targets: [...cast.targets, ...ramTargets] });
+        setSkillMessage(`撞开了 ${rammedFishRef.current.size} 条鱼`);
+        playTone(300, 0.12);
+      }
       if (eatenBy) {
         setAttacker(eatenBy);
         entitiesRef.current = nextEntities;
         finishGame("over");
         return;
       }
-
+      if (caughtFish) {
+        setCatchNotice({ ...caughtFish, expiresAt: now + 4400 });
+        const body = playerBodyRef.current;
+        const previousBite = biteAnimationRef.current;
+        if (playerCaughtFish && body && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          const startPose = previousBite?.playState === "running" ? getComputedStyle(body).transform : "none";
+          previousBite?.cancel();
+          biteAnimationRef.current = body.animate([
+            { transform: startPose, easing: "ease-out" },
+            { transform: "scale(.91, 1.13)", offset: .24, easing: "ease-in-out" },
+            { transform: "scale(1.06, .97)", offset: .58, easing: "ease-out" },
+            { transform: "none" },
+          ], 360);
+        }
+      }
 
       if (collectedScore > 0) {
         scoreRef.current += collectedScore;
         const previousLevel = levelRef.current;
         gainExperience(collectedScore);
         if (levelRef.current > previousLevel) {
-          setLevelFlash({ level: levelRef.current, species: lastCollectedFish.current });
+          setLevelFlash({ level: levelRef.current });
           if (levelTimerRef.current) clearTimeout(levelTimerRef.current);
           levelTimerRef.current = setTimeout(() => setLevelFlash(undefined), 3400);
           playTone(980, 0.25);
@@ -889,21 +950,32 @@ export default function Home() {
         return;
       }
 
-      const missingCookies = 5 - nextEntities.filter((item) => item.kind === "cookie").length;
-      if (missingCookies > 0) presentationChanged = true;
-      for (let i = 0; i < missingCookies; i += 1) {
-        nextEntities.push(makeEntity(nextIdRef.current++, i, now));
+      // Replace the same school slot so repeated catches preserve the habitat mix.
+      const { habitat } = waterRegions[regionRef.current];
+      for (let slot = 0; slot < commonFishCount; slot++) {
+        if (nextEntities.some(entity => entity.commonSlot === slot)) continue;
+        const arriving = makeFish(nextIdRef.current++, slot, now, levelRef.current, habitat);
+        nextEntities.push({ ...arriving, x: cameraLeft + (facing.current < 0 ? -4 - Math.random() * 12 : 104 + Math.random() * 12) });
+        presentationChanged = true;
       }
-      const missingFish = 6 - nextEntities.filter((item) => item.kind === "fish").length;
+      if (role === "minnow") {
+        const shrimp = nextEntities.filter(entity => entity.kind === "crustacean").length;
+        for (let i = shrimp; i < 2; i++) {
+          const shrimp = makeItem(nextIdRef.current++, "crustacean", now);
+          nextEntities.push({ ...shrimp, x: cameraLeft + shrimp.x });
+          presentationChanged = true;
+        }
+      }
+      const missingFish = 6 - nextEntities.filter(item => item.kind === "fish" && item.commonSlot === undefined).length;
       if (missingFish > 0) presentationChanged = true;
       for (let i = 0; i < missingFish; i += 1) {
-        const arriving = makeEntity(nextIdRef.current++, 5 + (nextIdRef.current % 6), now, levelRef.current, role);
-        nextEntities.push({ ...arriving, x: 112 + i * 4 });
+        const arriving = makeFish(nextIdRef.current++, commonFishCount + (nextIdRef.current % 6), now, levelRef.current, habitat);
+        nextEntities.push({ ...arriving, x: cameraLeft + (facing.current < 0 ? -12 - i * 2 : 112 + i * 2) });
 
       }
 
       if (role === "mosasaur" && !nextEntities.some(entity => entity.kind === "rock")) {
-        nextEntities.push({ ...makeEntity(nextIdRef.current++, 0, now), kind: "rock", x: 90, size: 48 });
+        nextEntities.push({ ...makeItem(nextIdRef.current++, "rock", now), x: cameraLeft + 90, size: 48 });
         presentationChanged = true;
       }
       if (scoreRef.current >= 900 && !treasureRef.current) {
@@ -913,7 +985,7 @@ export default function Home() {
           id: nextIdRef.current++,
           kind: "treasure",
           level: 0,
-          x: 92,
+          x: cameraLeft + 92,
           y: 49,
           vx: -1.2 * WORLD_SPEED_SCALE,
           size: 82,
@@ -924,6 +996,7 @@ export default function Home() {
 
       entitiesRef.current = nextEntities;
       paintFrame(nextEntities);
+      if (charge && !active) orcaChargeRef.current = null;
       if (collectedScore > 0 || presentationChanged) syncSnapshot();
     };
 
@@ -997,7 +1070,8 @@ export default function Home() {
     () => FISH_CHOICES.find((fish) => fish.id === selectedFish) ?? FISH_CHOICES[0],
     [selectedFish],
   );
-  const freshwater = usesRiverScene(selectedFish);
+  const defaultRegion = defaultRegionForPartner(selectedFish);
+  const { name: regionName, habitat } = waterRegions[snapshot.region];
   function selectPartner(id: PlayerFishId) {
     setSelectedFish(id);
     setPreviewNext(false);
@@ -1065,7 +1139,7 @@ export default function Home() {
     const rect = event.currentTarget.getBoundingClientRect();
     const pointerX = ((event.clientX - rect.left) / rect.width) * 100;
     const pointerY = ((event.clientY - rect.top) / rect.height) * 100;
-    const dx = pointerX - playerRef.current.x;
+    const dx = pointerX + cameraLeftRef.current - playerRef.current.x;
     const dy = (pointerY - screenY(playerRef.current.y, playerRef.current.y)) * WORLD_VIEW / 100;
     const length = Math.hypot(dx, dy);
 
@@ -1100,8 +1174,8 @@ export default function Home() {
       <audio ref={musicRef} src="/audio/junior-conquerer.mp3" preload="auto" loop />
       <section
         ref={oceanRef}
-        data-region={freshwater ? "river" : sea}
-        className={`ocean stage-${stage} habitat-${selectedFish} ${freshwater ? "freshwater" : ""} ${skillActive ? "skill-active" : ""}`}
+        data-region={snapshot.region}
+        className={`ocean stage-${stage} habitat-${selectedFish} ${habitat === "river" ? "freshwater" : ""} ${skillActive ? "skill-active" : ""}`}
         aria-label="Fish Eat Fish 游戏区"
         onPointerDown={(event) => {
           if (stageRef.current !== "playing") return;
@@ -1128,14 +1202,20 @@ export default function Home() {
         }}
         onPointerCancel={releaseStick}
       >
-        <div className="world-scroll" aria-hidden="true">
-          <div className="parallax-layer parallax-far" />
-          <div className="parallax-layer parallax-mid" />
-          <div className="parallax-layer parallax-near" />
+        <div className="world-scroll" ref={waterMotionRef} aria-hidden="true">
+          {stage === "menu" || stage === "select" ? <>
+            <div className="parallax-layer parallax-far" />
+            <div className="parallax-layer parallax-mid" />
+            <div className="parallax-layer parallax-near" />
+          </> : <>
+            <div className="water-motion-layer water-motion-light" />
+            <div className="water-motion-layer water-motion-current" />
+            <div className="water-motion-layer water-motion-particles" />
+          </>}
         </div>
         {(stage === "playing" || stage === "paused") && <>
-          <Waterscape region={freshwater ? "river" : sea} />
-          {splash && <div aria-hidden="true" key={splash.time} className={`water-splash ${splash.landing ? "landing" : ""}`} style={{left: splash.x + "%"}}>
+          <Waterscape region={snapshot.region} />
+          {splash && <div aria-hidden="true" key={splash.time} className={`water-splash ${splash.landing ? "landing" : ""}`} style={{left: `calc(${splash.x}% - var(--camera-x, 0%))`}}>
             <b />{[-3,-2,-1,1,2,3].map(n => <i key={n} style={{"--drift": n * 8 + "px", "--lift": (-32 + Math.abs(n)*6) + "px"} as React.CSSProperties} />)}
           </div>}
         </>}
@@ -1187,7 +1267,7 @@ export default function Home() {
               <div className="level-pill">
                 <span>LV.</span>
                 <strong>{snapshot.level}</strong>
-                <span className="depth-label">{freshwater ? "河流" : seaNames[sea]}</span>
+                <span className="depth-label">{regionName}</span>
                 <span className="depth-label" ref={depthLabel}>水深 {(snapshot.player.y * .3).toFixed(1)} 米</span>
               </div>
             </header>
@@ -1199,33 +1279,47 @@ export default function Home() {
               style={{
                 left: 0,
                 top: 0,
-                transform: `translate3d(${snapshot.player.x}vw, ${screenY(snapshot.player.y, snapshot.player.y)}vh, 0) translate(-50%, -50%)`,
-              }}
+                transform: `translate3d(${snapshot.player.x - snapshot.cameraLeft}vw, ${screenY(snapshot.player.y, snapshot.player.y)}vh, 0) translate(-50%, -50%)`,
+                "--player-size": playerSizeScale(snapshot.level),
+              } as React.CSSProperties}
             >
               <span className="player-shadow" />
               {visibleCast && (
                 <span key={visibleCast.startedAt} className="skill-cast" aria-hidden="true" />
               )}
-              {skillActive && (
-                <span className="skill-motion" aria-hidden="true">
-                  {selectedFish === "orca" && <span className="orca-helper"><Fish player="orca" /></span>}
-                </span>
+              {skillActive && selectedFish !== "orca" && (
+                <span className="skill-motion" aria-hidden="true" />
               )}
-              <Fish player={selectedFish} level={snapshot.level} />
+              <span className="player-body" ref={playerBodyRef}>
+                {levelFlash && <span key={levelFlash.level} className="player-growth-glow" aria-hidden="true" />}
+                <Fish player={selectedFish} level={snapshot.level} />
+                {catchNotice && (
+                  <span key={catchNotice.expiresAt} className="player-bite-bubbles" aria-hidden="true">
+                    <i /><i /><i />
+                  </span>
+                )}
+              </span>
               <div className="player-level">
                 <span>LV.{snapshot.level} {selectedFish === "humpback" && `♥ ${whaleHealth}/2`}</span>
                 <i><b style={{ width: `${progress * 100}%` }} /></i>
               </div>
             </div>
 
+            {selectedFish === "orca" && skillActive && (stage === "playing" || stage === "paused") &&
+              Array.from({ length: ORCA_PHANTOM_COUNT }, (_, index) => (
+                <span className="orca-phantom" key={index} aria-hidden="true" ref={node => { phantomElementsRef.current[index] = node; }}>
+                  <span className="orca-phantom-body"><Fish player="orca" /></span>
+                </span>
+              ))}
+
             {visibleCast?.targets.map(({ x, y }, index) => (
               <span key={`${visibleCast.startedAt}-${index}`} className="skill-impact" aria-hidden="true"
-                style={{ left: `${x}%`, top: `calc(var(--surface) + ${y * 100 / WORLD_VIEW}%)` }} />
+                style={{ left: `calc(${x}% - var(--camera-x, 0%))`, top: `calc(var(--surface) + ${y * 100 / WORLD_VIEW}%)` }} />
             ))}
             {snapshot.entities.map((entity) => {
               const unknown =
                 entity.kind === "fish" &&
-                entity.species &&
+                entity.species && entity.commonSlot === undefined &&
                 !seenSpecies.has(entity.species);
               const dangerous =
                 entity.kind === "fish" && (entity.level > snapshot.level || unknown);
@@ -1236,17 +1330,19 @@ export default function Home() {
                     else entityElementsRef.current.delete(entity.id);
                   }}
                   key={entity.id}
+                  aria-label={entity.commonSlot !== undefined && entity.species ? speciesProfile(entity.species).name : undefined}
+                  data-common-fish={entity.commonSlot !== undefined || undefined}
                   data-alert-swimmer={entity.alertSwimmer || undefined}
                   className={`entity ${entity.kind === "rock" ? "reef-stone" : entity.kind} ${dangerous ? "dangerous" : "safe"}`}
                   style={{
                     left: 0,
                     top: 0,
-                    transform: `translate3d(${entity.x}vw, ${screenY(entity.y, snapshot.player.y)}vh, 0) translate(-50%, -50%)`,
-                    width: entity.kind === "cookie" ? 34 : entity.kind === "treasure" ? 90 : entity.kind === "fish" ? "var(--metre)" : entity.size,
-                    height: entity.kind === "cookie" ? 34 : entity.kind === "treasure" ? 78 : entity.kind === "fish" ? "calc(var(--metre) * .64)" : entity.size * 0.64,
+                    transform: `translate3d(${entity.x - snapshot.cameraLeft}vw, ${screenY(entity.y, snapshot.player.y)}vh, 0) translate(-50%, -50%)`,
+                    width: entity.kind === "treasure" ? 90 : entity.kind === "fish" ? "var(--npc-width, var(--metre))" : entity.size,
+                    height: entity.kind === "treasure" ? 78 : entity.kind === "fish" ? "calc(var(--npc-width, var(--metre)) * .64)" : entity.size * 0.64,
                   }}
                 >
-                  {entity.kind === "cookie" && (selectedFish === "minnow" ? <span className="food-glyph">🦐</span> : selectedFish === "mosasaur" ? <span className="food-glyph">🐚</span> : <span className="cookie-art">●</span>)}
+                  {entity.kind === "fossil" && <span className="food-glyph">🐚</span>}
                   {entity.kind === "rock" && <span className="food-glyph">🪨</span>}
                   {entity.kind === "crustacean" && <span className="food-glyph">🦐</span>}
                   {entity.kind === "treasure" && <Treasure />}
@@ -1272,10 +1368,13 @@ export default function Home() {
               </div>
             )}
 
-            {stage === "playing" && levelFlash && (
+            {stage === "playing" && (levelFlash || (catchNotice && skillClock < catchNotice.expiresAt)) && (
               <div className="level-up level-discovery" role="status">
-                <strong>{(levelFlash.level - 1) % 3 === 0 ? "外观进阶" : "升级"} · LV.{levelFlash.level}</strong>
-                {levelFlash.species && <SpeciesCard id={levelFlash.species} />}
+                {levelFlash && <strong>{(levelFlash.level - 1) % 3 === 0 ? "外观进阶" : "升级"} · LV.{levelFlash.level}</strong>}
+                {catchNotice && skillClock < catchNotice.expiresAt && <>
+                  <strong>刚刚吃到 · {speciesProfile(catchNotice.species).name} · LV.{catchNotice.level}</strong>
+                  <SpeciesCard id={catchNotice.species} />
+                </>}
               </div>
             )}
 
@@ -1370,7 +1469,7 @@ export default function Home() {
               <span className="mission-icon">★</span>
               <div>
                 <small>今日冒险</small>
-                <strong>吃饼干 · 长大 · 找秘宝</strong>
+                <strong>吃小鱼 · 长大 · 找秘宝</strong>
               </div>
             </div>
             <button type="button" className="start-button" onClick={() => setStage("select")}>
@@ -1389,15 +1488,14 @@ export default function Home() {
           <div className="select-screen">
             <header className="select-header">
               <button type="button" className="select-back" onClick={() => setStage("menu")} aria-label="返回首页">‹</button>
-              <div>
+              <div className="select-title">
                 <span>江海生物图鉴</span>
                 <h1>选择你的水域伙伴</h1>
-                {freshwater ? <p>从家乡水域游向远洋</p> : <label className="sea-picker">出发海域 <select value={sea} onChange={e => setSea(e.target.value as Sea)}>
-                  {Object.entries(seaNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-                </select></label>}
               </div>
               <span className="select-count">图鉴 <strong>{FISH_CHOICES.filter(fish => discoveries.includes(fish.id)).length}</strong> / {FISH_CHOICES.length}</span>
             </header>
+
+            <WaterMap recommended={defaultRegion} onEnter={resetGame} />
 
             <div className="fish-select-layout">
               <section className="fish-showcase" aria-live="polite">
@@ -1411,23 +1509,29 @@ export default function Home() {
                 </div>
               </section>
 
-              <aside className="fish-profile">
-                <div className="profile-title">
-                  <div>
-                    <span>{selectedFishInfo.collection} · 自然观察</span>
-                    <h2>{selectedFishInfo.name}</h2>
+              <div className="fish-profile-actions">
+                <aside className="fish-profile">
+                  <div className="profile-title">
+                    <div>
+                      <span>{selectedFishInfo.collection} · 自然观察</span>
+                      <h2>{selectedFishInfo.name}</h2>
+                    </div>
+                    <b>{discoveries.includes(selectedFish) ? "已收录" : "待探索"}</b>
                   </div>
-                  <b>{discoveries.includes(selectedFish) ? "已收录" : "待探索"}</b>
-                </div>
-                <p className="nature-note">{selectedFishInfo.fact}</p>
-                <button type="button" className="profile-read" onClick={() => setLibraryOpen(true)}>观察细节与资料出处 ↗</button>
-                <div className="skill-card">
-                  <span className={`skill-emblem emblem-${selectedFish}`}>{selectedFishInfo.icon}</span>
-                  <div><small>游戏技能</small><strong>{selectedFishInfo.skill}</strong><p>{selectedFishInfo.effect}</p></div>
-                  <span className="cooldown-label">{selectedFishInfo.cooldown}s</span>
-                </div>
-
-              </aside>
+                  <p className="nature-note">{selectedFishInfo.fact}</p>
+                  <button type="button" className="profile-read" onClick={() => setLibraryOpen(true)}>观察细节与资料出处 ↗</button>
+                  <div className="skill-card">
+                    <span className={`skill-emblem emblem-${selectedFish}`}>{selectedFishInfo.icon}</span>
+                    <div><small>游戏技能</small><strong>{selectedFishInfo.skill}</strong><p>{selectedFishInfo.effect}</p></div>
+                    <span className="cooldown-label">{selectedFishInfo.cooldown}s</span>
+                  </div>
+                </aside>
+                <button type="button" className="launch-button" onClick={() => resetGame(defaultRegion)}>
+                  <span>带上 {selectedFishInfo.name} · {waterRegions[defaultRegion].name}</span>
+                  <strong>开始冒险</strong>
+                  <b aria-hidden="true">➤</b>
+                </button>
+              </div>
             </div>
 
             <nav className="collection-tabs" aria-label="选择探索水域">
@@ -1438,29 +1542,21 @@ export default function Home() {
                 </button>
               )}
             </nav>
-            <div className="select-actions">
-              <nav className="fish-roster" aria-label="可选择的伙伴">
-                {FISH_CHOICES.filter(fish => fish.collection === selectedFishInfo.collection).map((fish) => (
-                  <button
-                    type="button"
-                    key={fish.id}
-                    className={selectedFish === fish.id ? "selected" : ""}
-                    onClick={() => selectPartner(fish.id)}
-                    aria-pressed={selectedFish === fish.id}
-                  >
-                    <span className="roster-fish"><Fish player={fish.id} level={growthLevel(growthBook[fish.id] ?? 0)} /></span>
-                    <span>{fish.name}</span>
-                    <small>LV.{growthLevel(growthBook[fish.id] ?? 0)} · {fish.skill}</small>
-                  </button>
-                ))}
-              </nav>
-
-              <button type="button" className="launch-button" onClick={resetGame}>
-                <span>带上 {selectedFishInfo.name}</span>
-                <strong>开始冒险</strong>
-                <b>➤</b>
-              </button>
-            </div>
+            <nav className="fish-roster" aria-label="可选择的伙伴">
+              {FISH_CHOICES.filter(fish => fish.collection === selectedFishInfo.collection).map((fish) => (
+                <button
+                  type="button"
+                  key={fish.id}
+                  className={selectedFish === fish.id ? "selected" : ""}
+                  onClick={() => selectPartner(fish.id)}
+                  aria-pressed={selectedFish === fish.id}
+                >
+                  <span className="roster-fish"><Fish player={fish.id} level={growthLevel(growthBook[fish.id] ?? 0)} /></span>
+                  <span>{fish.name}</span>
+                  <small>LV.{growthLevel(growthBook[fish.id] ?? 0)} · {fish.skill}</small>
+                </button>
+              ))}
+            </nav>
           </div>
         )}
 
@@ -1486,7 +1582,7 @@ export default function Home() {
               <RoundDiscovery player={selectedFish} attacker={attacker} />
               <footer className="round-actions">
                 <button type="button" className="text-button" onClick={() => setStage("menu")}>回到首页</button>
-                <button type="button" className="primary-modal-button" onClick={resetGame}>再玩一局</button>
+                <button type="button" className="primary-modal-button" onClick={() => resetGame(snapshot.region)}>再玩一局</button>
               </footer>
             </div>
           </div>
@@ -1502,7 +1598,7 @@ export default function Home() {
               <div className="round-discovery"><SpeciesCard id={treasureSpecies} /></div>
               <footer className="round-actions">
                 <button type="button" className="text-button" onClick={() => setStage("menu")}>回到首页</button>
-                <button type="button" className="primary-modal-button" onClick={resetGame}>继续冒险</button>
+                <button type="button" className="primary-modal-button" onClick={() => resetGame(snapshot.region)}>继续冒险</button>
               </footer>
             </div>
           </div>

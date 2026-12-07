@@ -532,24 +532,6 @@ button {
   animation: danger-pulse .8s ease-in-out infinite alternate;
 }
 
-.cookie-art {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: #8f5525;
-  font-size: 10px;
-  border: 3px solid #8f5525;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 31% 28%, #895024 0 6%, transparent 7%),
-    radial-gradient(circle at 70% 42%, #895024 0 7%, transparent 8%),
-    radial-gradient(circle at 45% 73%, #895024 0 6%, transparent 7%),
-    #ffd069;
-  box-shadow: inset 3px 3px 0 #fff09f, inset -3px -4px 0 #e9a94a, 0 4px 0 rgba(4,61,91,.2);
-  animation: cookie-spin 4s linear infinite;
-}
-
 .treasure-art {
   position: absolute;
   inset: 5%;
@@ -612,7 +594,6 @@ button {
 
 @keyframes swim-player { to { transform: rotate(-2deg) scale(1.025); } }
 @keyframes fish-bob { to { transform: translateY(3px); } }
-@keyframes cookie-spin { to { transform: rotate(360deg); } }
 @keyframes danger-pulse { to { transform: translateX(-50%) scale(1.09); } }
 @keyframes treasure-glow { to { transform: scale(1.18); opacity: .65; } }
 
@@ -1244,8 +1225,7 @@ button {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
 
-/* Long, layered reef canvas. Each layer loops across two viewport widths so
-   forward swimming always has a new landmark entering from the right. */
+/* The menu reef and underwater motion both sit behind the playfield. */
 .world-scroll {
   position: absolute;
   inset: 0;
@@ -1258,7 +1238,6 @@ button {
   position: absolute;
   left: 0;
   width: 220%;
-  will-change: transform;
 }
 
 .parallax-far {
@@ -1300,14 +1279,6 @@ button {
     radial-gradient(ellipse at 38% 100%, #07536f 0 7%, transparent 7.4%),
     radial-gradient(ellipse at 70% 100%, #08647c 0 5%, transparent 5.4%),
     radial-gradient(ellipse at 92% 100%, #07536e 0 8%, transparent 8.4%);
-}
-
-.stage-playing .parallax-far { animation: reef-scroll 46s linear infinite; }
-.stage-playing .parallax-mid { animation: reef-scroll 28s linear infinite; }
-.stage-playing .parallax-near { animation: reef-scroll 16s linear infinite; }
-
-@keyframes reef-scroll {
-  to { transform: translateX(-50%); }
 }
 
 /* Player species are intentionally silhouette-distinct, not just recolors. */
@@ -1408,7 +1379,7 @@ button {
   position: absolute;
   z-index: 44;
   left: 50%;
-  top: 36%;
+  top: var(--skill-callout-top, 36%);
   color: #fff66f;
   font-size: clamp(28px, 5vw, 60px);
   font-weight: 1000;
@@ -1499,16 +1470,15 @@ button {
   width: min(1180px, 100%);
   flex: none;
   display: grid;
-  grid-template-columns: 88px 1fr 120px;
+  grid-template-columns: minmax(88px, 1fr) auto minmax(88px, 1fr);
   align-items: center;
   color: white;
   text-align: center;
 }
 
-.select-header > div { display: grid; gap: 1px; }
-.select-header span { color: #76efe1; font-size: 10px; font-weight: 1000; letter-spacing: 2.6px; }
+.select-title { display: grid; gap: 1px; }
+.select-title span, .select-count { color: #76efe1; font-size: 10px; font-weight: 1000; letter-spacing: 2.6px; }
 .select-header h1 { margin: 0; font-size: clamp(24px, 3.2vw, 40px); line-height: 1.12; text-shadow: 0 4px 0 #075379; }
-.select-header p { margin: 2px 0 0; color: rgba(225,255,252,.72); font-size: 11px; }
 
 .select-back {
   width: 50px;
@@ -1525,6 +1495,84 @@ button {
 
 .select-count { justify-self: end; padding: 8px 12px; border-radius: 99px; background: rgba(4,65,104,.58); }
 .select-count strong { color: #fff25d; font-size: 16px; }
+
+.water-map {
+  z-index: 6;
+  flex: none;
+  align-self: flex-start;
+  width: min(100%, 310px);
+  margin: 4px 0 0 max(0px, (100% - 1180px) / 2);
+  padding: 9px;
+  color: #e6fffb;
+  border: 1px solid #78dbd2;
+  border-radius: 17px;
+  background: linear-gradient(145deg, #124d66, #092f51);
+  box-shadow: 0 5px 0 #062c42a6, inset 0 1px 0 #baf6ef37;
+}
+.water-map-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin: 0 3px 6px; }
+.water-map-heading h2 { margin: 0; color: #fff3a3; font-size: 15px; letter-spacing: .05em; }
+.water-map-heading span { color: #b1e7df; font-size: 11px; }
+.water-map-chart {
+  position: relative;
+  height: 142px;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid #9ce5df47;
+  border-radius: 11px;
+  background: repeating-radial-gradient(ellipse at 100% 100%, transparent 0 20px, #b0eae325 21px, transparent 22px 33px),
+    linear-gradient(155deg, #187297, #06496b);
+}
+.water-map-coast {
+  background: #b9e6ba;
+  filter: drop-shadow(1px 2px 0 #0c5a63);
+}
+.water-map-coast, .water-map-coast::after {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(0 0, 75% 0, 71% 7%, 65% 11%, 61% 8%, 56% 10%, 53% 16%, 56% 22%,
+    63% 25%, 67% 30%, 61% 34%, 54% 32%, 51% 37%, 55% 43%, 54% 50%, 50% 54%, 53% 58%,
+    46% 62%, 47% 66%, 41% 70%, 37% 76%, 33% 75%, 30% 81%, 25% 81%, 23% 89%, 17% 86%,
+    12% 92%, 8% 82%, 4% 80%, 0 84%);
+}
+.water-map-coast::after {
+  content: "";
+  inset: 0 2px 2px 0;
+  background: repeating-radial-gradient(ellipse at 8% 2%, #367e76 0 13px, #458b7f 14px 15px, #367e76 16px 24px);
+}
+.water-map-region {
+  position: absolute;
+  top: var(--map-y);
+  left: var(--map-x);
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  min-width: 54px;
+  min-height: 44px;
+  padding: 0 8px;
+  color: #e7fffd;
+  border: 1px solid #a3f6ee7d;
+  border-radius: 15px 11px 15px 11px;
+  background-color: #0b4765eb;
+  box-shadow: 0 2px 0 #072e44ad;
+  font-size: 12px;
+  font-weight: 850;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.water-map-region[data-destination="bohai"] { --map-x: 60%; --map-y: 18%; }
+.water-map-region[data-destination="yellow"] { --map-x: 85%; --map-y: 27%; }
+.water-map-region[data-destination="zhejiang"] { --map-x: 40%; --map-y: 50%; }
+.water-map-region[data-destination="east"] { --map-x: 83%; --map-y: 60%; }
+.water-map-region[data-destination="pearl"] { --map-x: 26%; --map-y: 83%; }
+.water-map-region[data-destination="south"] { --map-x: 57%; --map-y: 82%; }
+.water-map-region[data-recommended], .water-map-region:hover, .water-map-region:focus-visible {
+  z-index: 1;
+  color: #183c43;
+  border-color: #fff6aa;
+  background: #eaf78d;
+}
+.water-map-region:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 
 .fish-select-layout {
   width: min(1050px, 88vw);
@@ -1602,6 +1650,7 @@ button {
 .showcase-name small { color: #86ede1; font-size: 9px; letter-spacing: 2px; }
 .showcase-name strong { font-size: clamp(18px, 2.4vw, 27px); letter-spacing: 2px; }
 
+.fish-profile-actions { display: grid; justify-items: center; gap: clamp(12px, 2dvh, 20px); }
 .fish-profile {
   width: 100%;
   padding: 17px;
@@ -1651,20 +1700,15 @@ button {
 
 .fish-roster {
   display: flex;
+  justify-content: safe center;
+  flex: none;
+  width: min(1180px, 100%);
   min-width: 0;
-  gap: 10px;
+  gap: 13px;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  padding: 8px 6px 12px;
+  padding: 12px 9px 14px;
   scrollbar-color: #66ceca #124563;
-}
-.select-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  flex: none;
-  gap: clamp(12px, 2vw, 24px);
-  width: min(1180px, 100%);
 }
 .fish-roster button {
   flex: none;
@@ -1683,15 +1727,17 @@ button {
   border-radius: 15px;
   background: rgba(4,70,110,.7);
   box-shadow: 0 5px 0 rgba(2,43,71,.3);
+  transition: transform .18s ease, background-color .18s ease, border-color .18s ease;
 }
-.fish-roster button.selected { color: white; border-color: #efff9c; background: linear-gradient(145deg, rgba(25,157,156,.92), rgba(7,101,142,.92)); box-shadow: 0 5px 0 #dd9b30, 0 0 0 3px rgba(255,230,72,.32); transform: translateY(-3px); }
+.fish-roster button.selected { z-index: 1; color: white; border-color: #efff9c; background: linear-gradient(145deg, rgba(25,157,156,.92), rgba(7,101,142,.92)); box-shadow: 0 5px 0 #dd9b30, 0 0 0 3px rgba(255,230,72,.32); transform: translateY(-3px) scale(1.055); }
 .roster-fish { position: relative; grid-row: 1 / 3; width: 52px; height: 38px; }
+.fish-roster button.selected .roster-fish { transform: scale(1.06); }
 .fish-roster button > span:not(.roster-fish) { align-self: end; font-size: 10px; font-weight: 1000; white-space: nowrap; }
 .fish-roster button > small { align-self: start; color: #7fe8dc; font-size: 8px; }
 .fish-roster button.selected > small { color: #fff177; }
 
 .launch-button {
-  min-width: 190px;
+  width: min(100%, 240px);
   margin-bottom: 5px;
   min-height: 62px;
   display: grid;
@@ -1716,11 +1762,29 @@ button {
 @keyframes showcase-pulse { to { transform: scale(1.06) rotate(2deg); opacity: .76; } }
 @keyframes showcase-float { to { transform: translateY(-12px) rotate(-2deg); } }
 
+@media (min-width: 1001px) and (min-height: 620px) {
+  .water-map {
+    position: absolute;
+    inset-block-start: max(79px, calc(env(safe-area-inset-top) + 64px));
+    inset-inline-start: max(22px, (100% - 1180px) / 2, env(safe-area-inset-left));
+    margin: 0;
+  }
+  .fish-showcase {
+    min-height: 210px;
+    height: min(43dvh, 390px, calc(100dvh - 407px));
+    margin-top: 110px;
+  }
+  .showcase-badge { top: clamp(12%, 64px, 30%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fish-roster button { transition: none; }
+}
+
 @media (max-height: 660px) and (orientation: landscape) {
-  .select-header { grid-template-columns: 70px 1fr 105px; }
+  .select-header { grid-template-columns: 105px minmax(0, 1fr) 105px; }
   .select-back { width: 43px; height: 43px; font-size: 36px; }
   .select-header h1 { font-size: 25px; }
-  .select-header p { display: none; }
   .fish-select-layout { width: min(900px, 100%); gap: 35px; }
   .fish-showcase { min-height: 215px; height: 36vh; }
   .showcase-fish { width: min(31vw, 310px); height: min(19vw, 190px); }
@@ -1754,13 +1818,13 @@ button {
   .select-header h1 { font-size: clamp(20px, 5.5vw, 30px); }
   .select-count { font-size: 0 !important; padding: 7px; }
   .select-count strong { font-size: 13px; }
+  .water-map { align-self: center; margin: 8px 0 0; }
   .fish-select-layout { width: min(100%, 560px); grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .fish-showcase { min-height: 0; height: clamp(164px, 30dvh, 260px); }
+  .fish-showcase { min-height: 0; height: clamp(164px, 23dvh, 230px); }
   .showcase-fish { width: min(64vw, 330px); height: min(42vw, 215px); }
   .showcase-glow { width: min(65vw, 330px); }
   .fish-profile { padding: 12px; }
   .fish-description { display: none; }
-  .select-actions { width: min(100%, 560px); grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .fish-roster button { width: 134px; height: 58px; grid-template-columns: 42px 1fr; padding-inline: 5px; }
   .roster-fish { width: 42px; height: 32px; }
   .launch-button { width: min(100%, 300px); min-height: 54px; justify-self: center; }
@@ -1784,8 +1848,7 @@ button {
     backdrop-filter: none;
   }
 
-  .ocean::before,
-  .stage-playing .parallax-far {
+  .ocean::before {
     animation: none;
   }
 
@@ -1799,8 +1862,6 @@ button {
   }
 
   .bubble-field i:nth-child(n + 7) { display: none; }
-  .stage-playing .parallax-mid { animation-duration: 42s; }
-  .stage-playing .parallax-near { animation-duration: 26s; }
   .skill-button.ready { animation: none; }
 }
 
@@ -1843,11 +1904,10 @@ button {
     padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
       max(12px, calc(env(safe-area-inset-bottom) + 8px)) max(14px, env(safe-area-inset-left));
   }
-  .select-header { width: min(100%, 880px); grid-template-columns: 48px minmax(0, 1fr) 72px; }
+  .select-header { width: min(100%, 880px); grid-template-columns: 72px minmax(0, 1fr) 72px; }
   .select-back { width: 44px; height: 44px; border-radius: 12px; font-size: 31px; }
   .select-header h1 { font-size: 22px; }
-  .select-header p { display: none; }
-  .select-count { padding: 5px 7px; }
+  .select-count { padding: 5px 7px; letter-spacing: 1px; white-space: nowrap; }
   .fish-select-layout { width: min(100%, 740px); gap: clamp(12px, 4vw, 28px); margin-block: 0 8px; }
   .fish-showcase { min-height: 128px; height: min(40dvh, 192px); }
   .showcase-fish { width: min(100%, 31vw, 240px); height: min(33dvh, 19vw, 148px); }
@@ -1859,13 +1919,32 @@ button {
   .skill-card { margin-top: 6px; padding: 6px; grid-template-columns: 40px 1fr; }
   .skill-emblem { width: 38px; border-radius: 12px; font-size: 20px; }
   .skill-card strong { font-size: 14px; }
-  .fish-roster { gap: 6px; }
+  .fish-roster { gap: 10px; }
   .fish-roster button { width: 128px; height: 50px; grid-template-columns: 38px 1fr; padding: 4px; border-width: 2px; }
   .roster-fish { width: 38px; height: 28px; }
-  .launch-button { min-width: 146px; min-height: 50px; padding: 5px 8px 5px 12px; grid-template-columns: 1fr 34px; }
+  .launch-button { min-height: 50px; padding: 5px 8px 5px 12px; grid-template-columns: 1fr 34px; }
   .launch-button strong { font-size: 14px; }
   .launch-button b { width: 34px; }
-  .nature-note { font-size: 11px; margin: 4px 0; }
+  .fish-profile .nature-note { font-size: 11px; line-height: 1.35; margin: 4px 0; }
+  .fish-profile .profile-read { padding-block: 2px; }
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 740px) and (max-width: 1000px) {
+  .select-screen {
+    display: grid;
+    grid-template-columns: minmax(249px, 34%) minmax(0, 1fr);
+    grid-template-rows: repeat(4, max-content);
+    align-content: start;
+    gap: 4px 14px;
+    justify-items: center;
+  }
+  .select-header, .collection-tabs, .fish-roster { grid-column: 1 / -1; }
+  .water-map { align-self: center; margin: 8px 0; }
+  .fish-select-layout { grid-template-columns: minmax(0, .85fr) minmax(212px, 1.15fr); margin: 8px 0; gap: 12px; }
+  .showcase-fish { width: 100%; }
+  .showcase-glow { width: 110%; }
+  .fish-profile-actions { gap: 9px; }
+  .fish-roster { padding-block: 9px 10px; }
 }
 
 /* A transparent animated specimen is shared by the showcase and its swimmer. */
@@ -1889,24 +1968,75 @@ button {
 .fish-showcase { perspective:850px; }
 .showcase-fish .partner-art { animation:specimen-turn 5s ease-in-out infinite alternate; }
 @keyframes specimen-turn { from {transform:rotateY(-9deg) rotateZ(-1deg)} to {transform:rotateY(9deg) rotateZ(1deg)} }
-.player-wrap > .partner-art { transform:scaleX(var(--facing,1)) rotate(var(--pitch,0deg)); }
 .growth-preview {cursor:pointer; min-height:34px}
 .ocean { --metre:12.5dvh; --surface:-100%; --bottom:150%; }
 .player-wrap {
   --swimmer-width: min(44vw, clamp(108px, calc(var(--metre) * 1.85), 280px));
+  --growth-duration: 880ms;
+  --growth-easing: cubic-bezier(.34, .05, .28, 1);
   width: var(--swimmer-width);
   height: calc(var(--swimmer-width) * .66);
   contain: layout style;
   overflow: visible;
 }
-.player-level { left:50%; right:auto; bottom:-9px; transform:translateX(-50%); width:max-content; min-width:52px; }
+.player-body {
+  position: absolute;
+  inset: 0;
+  scale: var(--player-size, 1);
+  transition: scale var(--growth-duration) var(--growth-easing) 90ms;
+}
+.player-body > .partner-art,
+.player-bite-bubbles {
+  transform: scaleX(var(--facing, 1)) rotate(var(--pitch, 0deg));
+}
+.player-bite-bubbles { position: absolute; inset: 0; }
+.player-bite-bubbles i {
+  position: absolute;
+  left: 82%;
+  top: 51%;
+  width: clamp(4px, 4%, 10px);
+  aspect-ratio: 1;
+  border: 1px solid #b8fff4;
+  border-radius: 50%;
+  background: radial-gradient(circle at 31% 28%, #f4fffd 8%, transparent 40%);
+  animation: bite-bubble 480ms ease-out both;
+}
+.player-bite-bubbles i:nth-child(1) { --drift: 220%; --rise: -320%; }
+.player-bite-bubbles i:nth-child(2) { --drift: 70%; --rise: -360%; animation-delay: 45ms; }
+.player-bite-bubbles i:nth-child(3) { --drift: 340%; --rise: -150%; animation-delay: 80ms; }
+@keyframes bite-bubble {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.25); }
+  16% { opacity: .95; }
+  100% { opacity: 0; transform: translate(var(--drift), var(--rise)) scale(1.25); }
+}
+.player-growth-glow {
+  position: absolute;
+  inset: -13% -10%;
+  background: radial-gradient(ellipse, #baffda96, #83fcd653 42%, transparent 68%);
+  animation: swimmer-growth-glow var(--growth-duration) ease-out 90ms both;
+}
+@keyframes swimmer-growth-glow {
+  0% { opacity: 0; transform: scale(.8); }
+  28% { opacity: .85; }
+  100% { opacity: 0; transform: scale(1.24); }
+}
+.player-level {
+  left: 50%;
+  right: auto;
+  top: calc(100% + 2px + var(--swimmer-width) * .33 * (var(--player-size, 1) - 1));
+  bottom: auto;
+  transform: translateX(-50%);
+  width: max-content;
+  min-width: 52px;
+  transition: top var(--growth-duration) var(--growth-easing) 90ms;
+}
 .player-level span {font-size:11px; white-space:nowrap; background:#064465;}
 .player-level i {width:20px; flex:none;}
 .entity.fish { contain:layout style; }
 .depth-label {white-space:nowrap; font-variant-numeric:tabular-nums;}
 .hud .level-pill {width:auto; padding-inline:10px; gap:4px; flex-wrap:wrap; justify-content:center;}
 .hud .level-pill .depth-label {font-size:10px;}
-.surface-air { position:absolute; inset:0 0 auto; height:clamp(0%,var(--surface),100%); background:linear-gradient(#82e0f9,#dcfaff); z-index:1; pointer-events:none; }
+.surface-air { position:absolute; inset:0 0 auto; height:clamp(0%,var(--surface),100%); overflow:hidden; background:#8dd5ec; z-index:3; pointer-events:none; }
 .surface-air::after { content:""; position:absolute; bottom:0; width:100%; height:4px; background:linear-gradient(90deg,#80e5ee,#e4fffe,#69c7d3); }
 .depth-shading {position:absolute;inset:0;pointer-events:none;background:#031d42;opacity:var(--depth-shade,0);z-index:1;}
 .stage-playing .sea-floor,.stage-paused .sea-floor {top:var(--bottom);bottom:auto;}
@@ -1914,6 +2044,8 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .showcase-fish .partner-art,.player-wrap .partner-art,.hero-fish .partner-art {--portrait:var(--still);animation:none;}
   .showcase-fish,.showcase-glow {animation:none;}
+  .player-body, .player-level { transition: none; }
+  .player-bite-bubbles, .player-growth-glow { display: none; }
 }
 .nature-note { color:#e2faf6; font-size:clamp(12px,1.3vw,16px); line-height:1.5; margin:.65em 0; }
 .nature-note b { display:block; color:#99efe1; font-size:.82em; }
@@ -1931,7 +2063,7 @@ button {
 .habitat-minnow { --skill-color: #6fffe1; }
 .habitat-humpback { --skill-color: #a9ddff; }
 .habitat-sturgeon { --skill-color: #ffd668; }
-.habitat-orca { --skill-color: #91dcff; }
+.habitat-orca { --skill-color: #91dcff; --skill-callout-top: 19%; }
 .habitat-croaker { --skill-color: #ffd65e; }
 .habitat-mosasaur { --skill-color: #ffca83; }
 
@@ -1941,11 +2073,6 @@ button {
   inset: 0;
   pointer-events: none;
   transform: scaleX(var(--facing, 1)) rotate(var(--pitch, 0deg));
-}
-
-.habitat-humpback .skill-motion,
-.habitat-orca .skill-motion {
-  transform: none;
 }
 
 .skill-cast::before,
@@ -2021,7 +2148,8 @@ button {
 
 .habitat-sturgeon .skill-motion::before,
 .habitat-whitetip .skill-motion::before,
-.habitat-minnow .skill-motion::before {
+.habitat-minnow .skill-motion::before,
+.habitat-humpback .skill-motion::before {
   inset: 3% 41% 3% -112%;
   border-radius: 50%;
   background: repeating-linear-gradient(0deg, transparent 0 17%, var(--skill-color) 19% 23%, transparent 25% 32%);
@@ -2046,31 +2174,43 @@ button {
   animation: skill-filter 590ms linear infinite;
 }
 
-.habitat-humpback .skill-motion::before {
-  inset: -95% 20% 0;
+.habitat-humpback .skill-motion::after {
+  inset: -14% -12% -14% 62%;
+  border-inline-end: 3px solid var(--skill-color);
   border-radius: 50%;
-  background:
-    radial-gradient(circle at 22% 70%, #e6fbff 0 4px, transparent 6px),
-    radial-gradient(circle at 70% 46%, #d6f5ff 0 6px, transparent 8px),
-    radial-gradient(circle at 44% 23%, #d6f5ff 0 3px, transparent 6px),
-    linear-gradient(0deg, #89d8ff70, transparent);
-  animation: skill-bubbles 850ms ease-out infinite;
+  filter: drop-shadow(0 0 5px var(--skill-color));
 }
 
-.orca-helper {
+.orca-phantom {
   position: absolute;
-  width: 78%;
-  height: 78%;
-  left: 101%;
-  top: -46%;
-  filter: drop-shadow(0 0 8px var(--skill-color));
-  animation: skill-beacon 900ms ease-in-out infinite alternate;
+  top: 0;
+  left: 0;
+  z-index: 17;
+  width: min(31vw, calc(var(--metre) * 1.36));
+  aspect-ratio: 1.55;
+  opacity: 0;
+  pointer-events: none;
 }
-.habitat-orca .skill-motion::before {
-  inset: -43% -97% 21% 27%;
-  border: 3px double var(--skill-color);
+
+.orca-phantom-body {
+  position: absolute;
+  inset: 0;
+  transform: scaleX(var(--phantom-facing, 1));
+}
+
+.orca-phantom-body::before {
+  content: "";
+  position: absolute;
+  inset: 31% 36% 28% -68%;
+  background: repeating-linear-gradient(0deg, transparent 0 24%, #bcf7ff 26% 30%, transparent 33%);
+  mask-image: linear-gradient(to right, transparent, #000);
   border-radius: 50%;
-  animation: skill-ring 1s ease-out infinite;
+  filter: drop-shadow(0 0 5px #5ddaff);
+}
+
+.stage-playing .orca-phantom .partner-art { --portrait: var(--swim); }
+.orca-phantom .partner-art[data-form="1"] {
+  filter: brightness(1.28) drop-shadow(0 0 5px #a6efff) drop-shadow(0 0 10px #5ddaff);
 }
 
 .skill-impact {
@@ -2101,12 +2241,10 @@ button {
 @keyframes skill-beacon { from { opacity: .55; } to { opacity: 1; } }
 @keyframes skill-current { to { opacity: .55; transform: translateX(-12%) scaleX(1.12); } }
 @keyframes skill-filter { to { background-position-x: -30%; } }
-@keyframes skill-bubbles { to { transform: translateY(-32%); opacity: .12; } }
 @keyframes skill-fade { from { opacity: .95; } to { opacity: 0; } }
 
 .stage-paused :is(.skill-cast, .skill-impact, .skill-motion, .angler-bait)::before,
-.stage-paused :is(.skill-cast, .skill-motion, .angler-bait)::after,
-.stage-paused .orca-helper { animation-play-state: paused; }
+.stage-paused :is(.skill-cast, .skill-motion, .angler-bait)::after { animation-play-state: paused; }
 
 @media (prefers-reduced-motion: reduce) {
   .skill-cast::before,
@@ -2114,10 +2252,10 @@ button {
     animation: skill-fade linear both;
     animation-duration: 720ms !important;
   }
-  .skill-cast::after { display: none; }
+  .skill-cast::after,
+  .orca-phantom { display: none; }
   .skill-motion::before,
-  .angler-bait::after,
-  .orca-helper { animation: none; }
+  .angler-bait::after { animation: none; }
 }
 
 .library-entry {color:#e0ffef;background:#085978ce;border:1px solid #9bded2;border-radius:20px;padding:8px 18px;margin-top:14px;cursor:pointer;font-size:13px;}
@@ -2215,6 +2353,7 @@ button {
 .collection-tabs {
   width: min(1180px, 100%);
   display: flex;
+  justify-content: center;
   align-items: center;
   gap: 5px;
   flex: none;
@@ -2233,7 +2372,7 @@ button {
 .profile-read { background: none; padding: 4px 0; border: 0; color: #a2f1e4; text-decoration: underline; text-underline-offset: 3px; }
 .freshwater:is(.stage-playing,.stage-paused) { background: linear-gradient(#78bba3, #316f71 52%, #244e57); }
 .freshwater:is(.stage-playing,.stage-paused) .sea-floor .coral { display: none; }
-.habitat-alligator.skill-active .player-wrap > .partner-art { opacity: .5; }
+.habitat-alligator.skill-active .player-body > .partner-art { opacity: .5; }
 .stage-paused .player-wrap .partner-art { --portrait: var(--still); }
 .knowledge-picture > .specimen-plate, .knowledge-cards .specimen-thumb {
   object-fit: contain;
@@ -2252,7 +2391,7 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .stage-playing .entity.fish > .partner-art { --portrait: var(--still); }
 }
-.player-wrap > .partner-art[data-form] {
+.player-body > .partner-art[data-form] {
   filter: drop-shadow(0 1px 1px #07394d) drop-shadow(0 0 4px #d6fff870);
 }
 
@@ -2338,6 +2477,7 @@ button {
 }
 
 .stage-won .modal-backdrop { padding: 12px; }
+.entity[data-common-fish] { --npc-width: clamp(38px, calc(var(--metre) * .74), 88px); }
 .entity.fish > .local-fish-art { inset: 14% 7%; }
 .level-discovery {
   top: auto;
@@ -2372,6 +2512,7 @@ button {
   --water-mid: #247e83;
   --water-deep: #17435a;
   --sediment: #adc0a2;
+  --water-glint: #b9fff1;
   --water-light: linear-gradient(113deg, transparent 21%, #c3f5df1c 24%, transparent 31%, #b2ecce17 58%, transparent 67%);
 }
 .ocean[data-region="bohai"] {
@@ -2379,25 +2520,112 @@ button {
   --water-mid: #588b86;
   --water-deep: #375e67;
   --sediment: #c3af82;
+  --water-glint: #f2e5bf;
   --water-light: repeating-linear-gradient(-6deg, transparent 0 8%, #e5d4ab0d 10%, transparent 17%);
+}
+.ocean[data-region="yellow"] {
+  --water-top: #80aea9;
+  --water-mid: #468c91;
+  --water-deep: #28596d;
+  --sediment: #c9b38a;
+  --water-glint: #ebf3d8;
 }
 .ocean[data-region="south"] {
   --water-top: #42cfce;
   --water-mid: #168ea7;
   --water-deep: #164f79;
   --sediment: #65c4c3;
-  --water-light: repeating-conic-gradient(from 142deg at 68% -85%, transparent 0deg 5deg, #e1ffef21 6deg, transparent 9deg);
+  --water-light: repeating-conic-gradient(from 142deg at 68% -85%, transparent 0deg 5deg, #e1ffef13 6deg, transparent 9deg);
 }
-.ocean[data-region="river"] {
+.ocean.freshwater[data-region] {
   --water-top: #7eb69b;
   --water-mid: #518f79;
   --water-deep: #345c59;
   --sediment: #ae9a6a;
+  --water-glint: #daf4c0;
+}
+.ocean.freshwater[data-region="pearl"] {
+  --water-top: #66b9ad;
+  --water-mid: #399388;
+  --water-deep: #215d64;
+  --sediment: #b6a66c;
 }
 .ocean:is(.stage-playing,.stage-paused)[data-region] {
   background: var(--water-light), linear-gradient(var(--water-top), var(--water-mid) 52%, var(--water-deep));
 }
-.ocean:is(.stage-playing,.stage-paused) :is(.sea-floor,.distant-island,.parallax-near) { display: none; }
+.ocean:is(.stage-playing,.stage-paused)::before { opacity: .45; animation: none; }
+.ocean:is(.stage-playing,.stage-paused) :is(.sun-rays,.sea-floor,.distant-island) { display: none; }
+
+/* One viewport-sized tile repeats on each axis, keeping both wrap points seamless. */
+.water-motion-layer {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 200%;
+  height: 200%;
+  background-size: 50% 50%;
+  transform: translate3d(var(--water-shift, 0%, 0%), 0);
+  will-change: transform;
+}
+
+.world-scroll:has(.water-motion-layer) {
+  mask-image: linear-gradient(transparent 4%, #000 32% 69%, transparent 98%);
+}
+
+.water-motion-light {
+  --water-shift: var(--water-shift-light, 0%, 0%);
+  --halo: color-mix(in srgb, var(--water-glint) 27%, transparent);
+  --shade: color-mix(in srgb, var(--water-deep) 49%, transparent);
+  background-image:
+    radial-gradient(ellipse 20% 40% at 25% 42%, var(--halo), transparent 100%),
+    radial-gradient(ellipse 21% 36% at 75% 32%, var(--halo), transparent 85%),
+    radial-gradient(ellipse 17% 38% at 53% 57%, var(--shade), transparent 100%),
+    radial-gradient(ellipse 18% 21% at 80% 78%, var(--shade), transparent 100%),
+    radial-gradient(ellipse 14% 23% at 18% 75%, var(--halo), transparent 100%);
+}
+
+.water-motion-current {
+  --water-shift: var(--water-shift-current, 0%, 0%);
+  --glimmer: color-mix(in srgb, var(--water-glint) 31%, transparent);
+  --ribbon: color-mix(in srgb, var(--water-glint) 16%, transparent);
+  background-image:
+    radial-gradient(ellipse 7% 2% at 16% 36%, var(--glimmer), transparent),
+    radial-gradient(ellipse 13% 5% at 24% 39%, var(--ribbon), transparent),
+    radial-gradient(ellipse 6% 1.4% at 47% 65%, var(--glimmer), transparent),
+    radial-gradient(ellipse 11% 4% at 40% 68%, var(--ribbon), transparent),
+    radial-gradient(ellipse 8% 2% at 69% 47%, var(--glimmer), transparent),
+    radial-gradient(ellipse 12% 5% at 74% 51%, var(--ribbon), transparent),
+    radial-gradient(ellipse 5% 1.6% at 90% 67%, var(--glimmer), transparent),
+    radial-gradient(ellipse 10% 3% at 13% 79%, var(--ribbon), transparent),
+    radial-gradient(ellipse 6% 2% at 54% 24%, var(--glimmer), transparent),
+    radial-gradient(ellipse 9% 3% at 83% 25%, var(--ribbon), transparent);
+}
+
+.water-motion-particles {
+  --water-shift: var(--water-shift-particles, 0%, 0%);
+  --fleck: color-mix(in srgb, var(--water-glint) 58%, transparent);
+  --speck: color-mix(in srgb, var(--water-glint) 36%, transparent);
+  background-image:
+    radial-gradient(ellipse 4px 1.5px at 8% 44%, var(--fleck) 24%, transparent),
+    radial-gradient(circle 2px at 12% 49%, var(--speck) 32%, transparent),
+    radial-gradient(circle 2.5px at 19% 62%, var(--fleck) 30%, transparent),
+    radial-gradient(ellipse 3px 1.5px at 25% 32%, var(--speck) 24%, transparent),
+    radial-gradient(circle 2px at 33% 57%, var(--speck) 32%, transparent),
+    radial-gradient(ellipse 4px 2px at 39% 41%, var(--fleck) 24%, transparent),
+    radial-gradient(circle 2px at 42% 72%, var(--speck) 32%, transparent),
+    radial-gradient(circle 2.5px at 51% 53%, var(--fleck) 30%, transparent),
+    radial-gradient(circle 2px at 58% 35%, var(--speck) 32%, transparent),
+    radial-gradient(ellipse 5px 2px at 65% 61%, var(--fleck) 24%, transparent),
+    radial-gradient(circle 2px at 69% 57%, var(--speck) 32%, transparent),
+    radial-gradient(circle 2.5px at 76% 43%, var(--fleck) 30%, transparent),
+    radial-gradient(ellipse 3px 1.5px at 82% 74%, var(--speck) 24%, transparent),
+    radial-gradient(circle 2px at 88% 52%, var(--speck) 32%, transparent),
+    radial-gradient(ellipse 4px 2px at 94% 38%, var(--fleck) 24%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .water-motion-layer { transform: none; will-change: auto; }
+}
+
 .water-column, .panorama-bed, .kelp-fringe, .water-splash { position: absolute; pointer-events: none; }
 .water-column {
   inset: 0;
@@ -2405,10 +2633,51 @@ button {
     radial-gradient(ellipse at 97% 100%, var(--sediment), transparent 62%);
   opacity: calc(var(--silt,0) * .67);
 }
-.surface-air { overflow: hidden; z-index: 3; background: linear-gradient(#96d5dc,#f5e8c7); }
-.panorama-shore { position: absolute; bottom: 0; width: 100%; height: 22dvh; }
-.panorama-bed { z-index: 2; width: 100%; height: 58%; top: calc(var(--bottom) - 47%); }
-.kelp-fringe { z-index: 15; left: 0; right: 0; top: calc(var(--bottom) - 34%); height: 35%; opacity: .73; }
+.scenery-strip {
+  position: absolute;
+  left: 0;
+  width: 300%;
+  display: flex;
+  pointer-events: none;
+  transform: translate3d(var(--strip-offset, 0%), 0, 0);
+}
+.scenery-tile { position: relative; flex: 1; min-width: 0; }
+.scenery-tile:nth-child(2), .scenery-tile:nth-child(2) .shore-place { transform: scaleX(-1); }
+.strip-shore { inset-block: 0; --strip-offset: var(--scroll-shore); }
+.strip-bed { z-index: 2; height: 58%; top: calc(var(--bottom) - 47%); --strip-offset: var(--scroll-bed); }
+.strip-kelp { z-index: 15; top: calc(var(--bottom) - 34%); height: 35%; --strip-offset: var(--scroll-kelp); }
+.strip-distance { height: 100%; top: calc(36% - var(--silt,0) * 38%); --strip-offset: var(--scroll-distance); }
+.panorama-shore {
+  position: absolute;
+  inset: auto 0 0;
+  height: min(22dvh, max(76px, 17vw));
+  background-position: center bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+.shore-places {
+  position: absolute;
+  inset: auto 0 clamp(6px, 1.1dvh, 11px);
+  display: flex;
+  justify-content: space-around;
+  padding-inline: 8px;
+  gap: 8px;
+}
+.shore-place {
+  margin: 0;
+  padding: 4px clamp(7px, 1.25vw, 15px);
+  color: #174d58;
+  background: #fff8de;
+  border: 1px solid #fffdf3;
+  border-radius: 99px;
+  box-shadow: 0 2px 0 #287f8670;
+  font-size: clamp(12px, 1.5vw, 17px);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.shore-place strong { font-weight: 900; }
+.panorama-bed { inset: 0; width: 100%; height: 100%; }
+.kelp-fringe { inset: 0; opacity: .73; }
 .kelp-fringe i {
   position: absolute; bottom: 0; width: clamp(9px,1.7vw,25px); transform-origin: 50% 100%;
   clip-path: polygon(48% 0, 77% 13%, 84% 27%, 53% 43%, 62% 56%, 91% 67%, 67% 84%, 52% 100%, 32% 100%, 46% 81%, 52% 70%, 18% 57%, 19% 43%, 53% 28%, 59% 16%);
@@ -2431,18 +2700,16 @@ button {
   44% { transform: translate(calc(var(--drift)*.7),calc(var(--lift)*var(--spread))); }
   to { transform: translate(calc(var(--drift)*1.5),3px) scale(.5); opacity: 0; }
 }
-.stage-paused :is(.kelp-fringe i,.water-splash i,.water-splash b) { animation-play-state: paused; }
-.sea-picker { display: inline-flex; align-items: center; gap: .4em; font-size: 12px; }
-.sea-picker select { font: inherit; color: #06445d; border: 1px solid #82c3c8; border-radius: 6px; padding: 2px 4px; background: #e1f7ed; }
+.stage-paused :is(.bubble-field i,.kelp-fringe i,.water-splash i,.water-splash b) { animation-play-state: paused; }
 .panorama-distance {
   position: absolute; pointer-events: none; left: 0; width: 100%; height: 100%;
-  top: calc(36% - var(--silt,0) * 38%); mask-image: linear-gradient(transparent,black 18%);
+  top: 0; mask-image: linear-gradient(transparent,black 18%);
 }
 .entity[data-alert-swimmer] > .partner-art { transition: transform .16s ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .entity[data-alert-swimmer] > .partner-art { transition: none; }
 }
-:is([data-region="bohai"],[data-region="river"]) .player-wrap::before {
+:is([data-region="bohai"],[data-region="yellow"],.freshwater) .player-wrap::before {
   content: ""; position: absolute; pointer-events: none; z-index: -1;
   left: calc(5% - var(--facing,1) * 35%); top: 53%; width: 90%; height: 66%;
   opacity: var(--mud-wake,0); transition: opacity .35s ease-out;

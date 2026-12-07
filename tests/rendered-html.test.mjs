@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { growthLevel, growthStage, levelStart, screenY, jumpHeight, canLure, evasionOnApproach, WORLD_VIEW, limitSwimSlope, patrolVelocity, steerFish } from "../app/ocean-rules.ts";
+import { growthLevel, growthStage, levelStart, playerSizeScale, followHorizontal, screenY, createSurfaceJump, surfaceJumpAt, canLure, evasionOnApproach, DEPTH_METRES, WORLD_VIEW, limitSwimSlope, patrolVelocity, steerFish } from "../app/ocean-rules.ts";
 import { partners } from "../app/partners.ts";
-import { blocksAttack, isWeakerFishOnScreen } from "../app/skill-rules.ts";
+import { blocksAttack, createOrcaPhantoms, isHumpbackRamHit, isOrcaPhantomHit, isWeakerFishOnScreen, orcaPhantomSweeps } from "../app/skill-rules.ts";
 
 async function render() {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
@@ -35,7 +35,7 @@ test("server-renders the finished Fish Eat Fish entry screen", async () => {
   assert.match(html, /<title>Fish Eat Fish — 海底寻宝大冒险<\/title>/i);
   assert.match(html, /FISH<\/em> EAT FISH/);
   assert.match(html, /选择水域伙伴/);
-  assert.match(html, /吃饼干 · 长大 · 找秘宝/);
+  assert.match(html, /吃小鱼 · 长大 · 找秘宝/);
   assert.match(html, /class="world-scroll"/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|Building your site/i);
 });
@@ -61,7 +61,11 @@ test("ships selectable fish, distinct skills, and moving reef gameplay", async (
   }
   assert.match(page, /className="select-screen"/);
   assert.match(page, /className="world-scroll"/);
-  assert.match(css, /@keyframes reef-scroll/);
+  for (const layer of ["light", "current", "particles"]) {
+    assert.match(page, new RegExp(`water-motion-${layer}`));
+    assert.match(css, new RegExp(`--water-shift-${layer}`));
+  }
+  assert.match(css, /transform: translate3d\(var\(--water-shift/);
   assert.match(css, /\.habitat-alligator \.skill-motion::before/);
   assert.match(layout, /Fish Eat Fish — 海底寻宝大冒险/);
 });
@@ -92,6 +96,19 @@ test("静水潜伏 protects until the declared duration expires", () => {
   assert.equal(blocksAttack("alligator", 3200, 1000 + alligator.duration), false);
 });
 
+test("撞鱼 hits nearby fish in front of the whale in either direction", () => {
+  const humpback = partners.find(fish => fish.id === "humpback");
+  assert.equal(humpback.skill, "撞鱼");
+  assert.equal(humpback.cooldown, 8);
+  assert.equal(humpback.duration, 800);
+  for (const facing of [-1, 1]) {
+    assert.ok(isHumpbackRamHit(-.6 * facing, .3, facing));
+    assert.equal(isHumpbackRamHit(.6 * facing, 0, facing), false);
+    assert.equal(isHumpbackRamHit(-1 * facing, 0, facing), false);
+    assert.equal(isHumpbackRamHit(-.4 * facing, -.95, facing), false);
+  }
+});
+
 test("银带突袭 affects only visible lower-level fish, including partially visible fish", () => {
   assert.equal(partners.find(fish => fish.id === "hairtail").skill, "银带突袭");
   const fish = { kind: "fish", x: 50, y: 30, level: 1, size: 40 };
@@ -99,8 +116,49 @@ test("银带突袭 affects only visible lower-level fish, including partially vi
   const hits = overrides => isWeakerFishOnScreen({ ...fish, ...overrides }, 2, ocean);
   assert.ok(hits({}));
   assert.ok(hits({ x: 101 }));
-  for (const other of [{level: 2}, {level: 3}, {x: -3}, {x: 104}, {y: 110}, {kind: "cookie"}, {kind: "treasure"}]) {
+  for (const other of [{level: 2}, {level: 3}, {x: -3}, {x: 104}, {y: 110}, {kind: "crustacean"}, {kind: "treasure"}]) {
     assert.equal(hits(other), false);
+  }
+});
+
+test("幻影冲击 sends three pairs along the cast direction and ends at the skill duration", () => {
+  const orca = partners.find(fish => fish.id === "orca");
+  assert.equal(orca.skill, "幻影冲击");
+  for (const [viewWidth, depth] of [[4, 0], [14, 100]]) {
+    for (const facing of [-1, 1]) {
+      const phantoms = createOrcaPhantoms({ x: 50, y: depth }, facing, viewWidth, 30, orca.duration);
+      assert.deepEqual([100, 250, 450].map(t => orcaPhantomSweeps(phantoms, t).length), [2, 4, 6]);
+      const sweeps = orcaPhantomSweeps(phantoms, 700, 650);
+      assert.ok(sweeps.every(({ fromX, x, y }) => (x - fromX) * facing > 0 && y > 0 && y < 100));
+      assert.equal(orcaPhantomSweeps(phantoms, orca.duration).length, 0);
+      assert.equal(orcaPhantomSweeps(phantoms, orca.duration + 5, orca.duration - 5).length, 2);
+    }
+  }
+});
+
+test("幻影冲击 protects the orca only during the cast", () => {
+  const orca = partners.find(fish => fish.id === "orca");
+  const end = 1000 + orca.duration;
+  assert.ok(blocksAttack("orca", end - 1, end));
+  assert.equal(blocksAttack("orca", end, end), false);
+  assert.equal(blocksAttack("sturgeon", end - 1, end), false);
+});
+
+test("幻影冲击 hits visible fish of any level along the swept lane", () => {
+  const orca = partners.find(fish => fish.id === "orca");
+  const viewport = { widthMetres: 12, depthMetres: 30, fishScreenY: 50 };
+  for (const facing of [-1, 1]) {
+    const phantoms = createOrcaPhantoms({ x: 50, y: 50 }, facing, viewport.widthMetres, viewport.depthMetres, orca.duration);
+    const sweeps = orcaPhantomSweeps(phantoms, 180, 0);
+    const [{ fromX, x, y }] = sweeps;
+    const fish = { kind: "fish", x: (fromX + x) / 2, y };
+    for (const level of [1, 4, 25]) {
+      const target = { ...fish, level };
+      assert.ok(isOrcaPhantomHit(target, sweeps, viewport));
+    }
+    assert.equal(isOrcaPhantomHit({ ...fish, kind: "treasure" }, sweeps, viewport), false);
+    assert.equal(isOrcaPhantomHit({ ...fish, y: y + 10 }, sweeps, viewport), false);
+    assert.equal(isOrcaPhantomHit(fish, sweeps, { ...viewport, fishScreenY: -1 }), false);
   }
 });
 
@@ -112,11 +170,57 @@ test("growth continues beyond the old cap and changes form after every three gai
   }
   assert.deepEqual([1, 3, 4, 6, 7, 9, 10].map(growthStage), [0, 0, 1, 1, 2, 2, 3]);
 });
-test("surface, seabed, jump arc and angler prey limits", () => {
+
+test("the swimmer increases in size at early levels and keeps a bounded size at high levels", () => {
+  assert.equal(playerSizeScale(1), 1);
+  assert.ok(playerSizeScale(2) >= 1.09);
+  assert.ok(playerSizeScale(3) > playerSizeScale(2));
+  assert.ok(playerSizeScale(4) > playerSizeScale(3));
+  assert.ok(playerSizeScale(100001) <= 1.48);
+});
+
+test("surface, seabed and angler prey limits", () => {
   assert.ok(screenY(0, 0) > 0);
   assert.ok(screenY(100, 100) < 100);
-  assert.deepEqual([0,.5,1,2].map(jumpHeight), [0,1,0,0]);
   assert.deepEqual([1,2,3].map(level => canLure(level,2)), [true,true,false]);
+});
+
+test("surface jumps carry both launch directions through a higher arc", () => {
+  for (const direction of [-1, 1]) {
+    const jump = createSurfaceJump(50, { x: direction * 10, y: -12 }, -direction);
+    const launch = surfaceJumpAt(jump, 0);
+    const peak = surfaceJumpAt(jump, jump.duration / 2);
+    const landing = surfaceJumpAt(jump, jump.duration + .2);
+    assert.equal(launch.y, 0);
+    assert.ok(-peak.y * DEPTH_METRES / 100 > 1);
+    assert.ok(screenY(peak.y, peak.y) > 0);
+    assert.equal(peak.verticalSpeed, 0);
+    assert.ok((peak.x - launch.x) * direction > 0);
+    assert.ok((landing.x - peak.x) * direction > 0);
+    assert.ok(landing.verticalSpeed > 0);
+    assert.equal(landing.y, 0);
+    assert.equal(landing.landed, true);
+  }
+
+  const upward = createSurfaceJump(50, { x: 0, y: -16 }, -1);
+  const diagonal = createSurfaceJump(50, { x: -12, y: -10 }, -1);
+  assert.ok(upward.duration > diagonal.duration);
+  assert.ok(upward.horizontalSpeed < 0);
+  assert.ok(diagonal.horizontalSpeed < upward.horizontalSpeed);
+
+  const nearEdge = createSurfaceJump(95, { x: 16, y: -16 }, 1);
+  assert.ok(surfaceJumpAt(nearEdge, nearEdge.duration / 2).x > 95);
+  assert.ok(surfaceJumpAt(nearEdge, nearEdge.duration).x > 100);
+});
+
+test("horizontal camera follows in either direction and holds still through a turn", () => {
+  let left = 0;
+  for (const [player, expectedLeft] of [[24, 0], [60, 0], [1068, 1000], [1030, 1000], [-976, -1000], [-940, -1000]]) {
+    left = followHorizontal(player, left);
+    assert.equal(left, expectedLeft);
+  }
+  const jump = createSurfaceJump(-1000, { x: -16, y: -16 }, -1);
+  assert.ok(surfaceJumpAt(jump, jump.duration).x < -1000);
 });
 
 test("ordinary fish change direction independently and return from the edge", () => {
@@ -172,4 +276,22 @@ test("approach triggers a committed dodge with recovery time and room to turn at
   assert.equal(approaching(dodge, 4100).start, 4100);
   assert.equal(evasionOnApproach(undefined, 100, -4, 0, 96, 1, movingLeft, .5), undefined);
   assert.equal(evasionOnApproach(undefined, 100, 18, 0, 96, 1, movingLeft, .5), undefined);
+});
+
+
+test("common NPC slots spawn animated local fish at every player level and on replacement", async () => {
+  const { makeFish, commonFishCount } = await import("../app/game-entities.ts");
+  for (const habitat of ["river", "sea"]) {
+    const roster = habitat === "river" ? ["crucian", "silvercarp", "grasscarp"] : ["anchovy", "mullet", "jackmackerel"];
+    for (const level of [1, 11]) {
+      for (let slot = 0; slot < commonFishCount; slot++) {
+        const fish = makeFish(slot + 20, slot, 1000, level, habitat);
+        assert.equal(fish.kind, "fish");
+        assert.equal(fish.commonSlot, slot);
+        assert.equal(fish.species, roster[slot % roster.length]);
+        assert.equal(fish.level, [1, 1, 2][slot % 3]);
+        assert.ok(fish.swim.velocity.x < 0);
+      }
+    }
+  }
 });

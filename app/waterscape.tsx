@@ -1,10 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { waterRegions, type WaterRegion } from "./water-regions";
 
-export const seaNames = { bohai: "渤海", east: "东海", south: "南海" } as const;
-export type Sea = keyof typeof seaNames;
-type Region = Sea | "river";
 type Brush = CanvasRenderingContext2D;
 
 // The panoramas are painted once per region. The depth camera moves their
@@ -14,41 +12,42 @@ function fill(c: Brush, color: string, path: string) {
   c.fill(new Path2D(path));
 }
 
-function skyline(c: Brush, region: Region) {
-  const east = region === "east";
-  fill(c, "#83b9ba", "M0 123 Q70 91 114 105 T225 98 Q271 67 322 101 T415 109 Q490 65 548 92 T644 115 Q699 103 744 107 T841 89 Q887 72 950 108 T1082 103 Q1144 83 1200 100 V160 H0Z");
-  fill(c, "#518c92", "M0 131 Q95 117 154 130 T295 125 Q350 106 412 126 T635 135 Q710 120 794 130 T967 119 T1200 122 V160 H0Z");
-  if (east) {
-    // Cable-stayed sea crossing and a fully battened fishing sail.
-    fill(c, "#456d78", "M75 127 L538 115 V120 L75 132Z M204 130 L209 58 H214 L218 130Z M386 123 L390 52 H395 L399 123Z");
-    c.strokeStyle = "#648b94";
-    c.lineWidth = 1.7;
-    for (const mast of [211, 393]) {
-      for (let i = 1; i <= 5; i++) {
-        c.beginPath();
-        c.moveTo(mast, mast === 211 ? 61 : 55);
-        c.lineTo(mast - 16*i, 126 - (mast - 16*i - 75)*.026);
-        c.moveTo(mast, mast === 211 ? 61 : 55);
-        c.lineTo(mast + 16*i, 126 - (mast + 16*i - 75)*.026);
-        c.stroke();
-      }
-    }
-    fill(c, "#254f5d", "M820 140 Q852 146 903 136 L892 149 Q852 155 829 149Z M864 143 V75 H867 V143Z");
-    fill(c, "#bc7755", "M861 80 Q834 97 827 131 L861 135Z M871 91 L891 129 L871 132Z");
-    fill(c, "#8b5c4b", "M836 110 L861 107 V110 L835 113Z M830 123 L861 120 V123 L829 126Z");
-  } else if (region === "river") {
-    fill(c, "#386c72", "M120 142 V117 Q178 114 220 83 Q267 112 332 118 V139 H295 Q285 107 251 118 Q231 125 227 143 H195 Q182 106 153 124 L146 143Z");
-  } else if (region === "bohai") {
-    fill(c, "#547981", "M672 140 L677 88 H693 L700 140Z M674 86 H697 V91 H674Z M678 85 V72 H693 V85Z M674 72 L685 63 L697 72Z");
-  } else {
-    fill(c, "#397f7d", "M826 146 Q868 134 887 98 Q905 76 920 101 L935 122 Q961 85 980 113 Q991 128 1040 145Z");
-  }
+const shorePlaces = {
+  zhejiang: [["宁波", "三江口"]],
+  east: [["宁波", "北仑港区"], ["舟山", "花鸟灯塔"]],
+  bohai: [["秦皇岛", "山海关老龙头"]],
+  yellow: [["青岛", "栈桥回澜阁"]],
+  south: [["三亚", "三亚湾凤凰岛"]],
+  pearl: [["广州", "广州塔"]],
+} satisfies Record<WaterRegion, readonly (readonly [city: string, landmark: string])[]>;
+
+// Three tiles cover the viewport at every phase of the two-tile mirror loop.
+function ScrollingStrip({ layer, children }: { layer: "shore" | "distance" | "bed" | "kelp"; children: ReactNode }) {
+  return <div className={`scenery-strip strip-${layer}`}>
+    {[0, 1, 2].map(tile => <div className="scenery-tile" key={tile} aria-hidden={tile > 0 || undefined}>{children}</div>)}
+  </div>;
 }
 
-function seabed(c: Brush, region: Region) {
+function Shoreline({ region }: { region: WaterRegion }) {
+  return (
+    <div className="surface-air">
+      <ScrollingStrip layer="shore">
+      <div aria-hidden="true" className="panorama-shore" style={{ backgroundImage: `url(/shorelines/${region}.webp)` }} />
+      <div className="shore-places">
+        {shorePlaces[region].map(([city, landmark]) => (
+          <p className="shore-place" key={city}><strong>{city}</strong> · {landmark}</p>
+        ))}
+      </div>
+      </ScrollingStrip>
+    </div>
+  );
+}
+
+function seabed(c: Brush, region: WaterRegion) {
   const reef = region === "south";
   const shelf = region === "east";
-  const mud = region === "bohai" || region === "river";
+  const river = waterRegions[region].habitat === "river";
+  const mud = region === "bohai" || region === "yellow" || river;
   const ridge = shelf
     ? "M0 134 Q110 109 249 119 L331 144 L359 202 L481 225 Q663 247 780 186 L847 144 Q1005 103 1200 135"
     : "M0 197 Q151 147 282 185 T543 202 T796 177 T1033 174 Q1123 182 1200 151";
@@ -67,7 +66,7 @@ function seabed(c: Brush, region: Region) {
     c.fill();
   }
   c.restore();
-  if (region === "river") {
+  if (river) {
     for (const [x,y,r] of [[94,190,16],[128,190,10],[343,209,22],[367,211,11],[780,180,16],[1090,177,22]]) {
       c.beginPath(); c.fillStyle = "#5f746c"; c.ellipse(x,y,r,r*.43,-.12,0,Math.PI*2); c.fill();
       c.beginPath(); c.fillStyle = "#9ca590"; c.ellipse(x-2,y-r*.17,r*.7,r*.14,-.12,0,Math.PI*2); c.fill();
@@ -98,7 +97,7 @@ function seabed(c: Brush, region: Region) {
   }
 }
 
-function waterDistance(c: Brush, region: Region) {
+function waterDistance(c: Brush, region: WaterRegion) {
   if (region === "south") {
     // Several terraces give the clear-water reef a readable silhouette at mid-depth.
     fill(c, "#175e814d", "M0 184 Q72 173 93 132 L112 125 L124 91 L139 89 L149 122 L174 124 L187 150 L231 158 L267 198 Q387 245 508 229 L561 204 L581 185 L622 176 L646 134 L666 129 L684 97 L706 95 L720 133 L753 140 L773 167 Q834 215 894 195 L947 168 L973 129 L987 126 L1004 76 L1017 72 L1030 119 L1062 141 Q1144 162 1200 123 V300 H0Z");
@@ -114,29 +113,28 @@ function waterDistance(c: Brush, region: Region) {
   }
 }
 
-function Panorama({ region, layer }: { region: Region; layer: "shore" | "bed" | "distance" }) {
+function Panorama({ region, layer }: { region: WaterRegion; layer: "bed" | "distance" }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
     const c = canvas?.getContext("2d");
     if (!canvas || !c) return;
     c.clearRect(0, 0, canvas.width, canvas.height);
-    if (layer === "shore") skyline(c, region);
-    else if (layer === "bed") seabed(c, region);
+    if (layer === "bed") seabed(c, region);
     else waterDistance(c, region);
   }, [region, layer]);
-  return <canvas aria-hidden="true" className={'panorama-' + layer} ref={ref} width={1200} height={layer === "shore" ? 150 : 300} />;
+  return <canvas aria-hidden="true" className={'panorama-' + layer} ref={ref} width={1200} height={300} />;
 }
 
-export function Waterscape({ region }: { region: Region }) {
+export function Waterscape({ region }: { region: WaterRegion }) {
   return <>
     <div aria-hidden="true" className="water-column" />
-    <Panorama region={region} layer="distance" />
+    <ScrollingStrip layer="distance"><Panorama region={region} layer="distance" /></ScrollingStrip>
     <div className="depth-shading" />
-    <div className="surface-air"><Panorama region={region} layer="shore" /></div>
-    <Panorama region={region} layer="bed" />
-    <div aria-hidden="true" className="kelp-fringe">{[9,11,13,36,38,73,75,78,91].map((x,i) =>
+    <Shoreline region={region} />
+    <ScrollingStrip layer="bed"><Panorama region={region} layer="bed" /></ScrollingStrip>
+    <ScrollingStrip layer="kelp"><div aria-hidden="true" className="kelp-fringe">{[9,11,13,36,38,73,75,78,91].map((x,i) =>
       <i key={x} style={{left: x + "%", height: (43 + (i*23)%55) + "%", animationDelay: -i*.43 + "s"}} />
-    )}</div>
+    )}</div></ScrollingStrip>
   </>;
 }

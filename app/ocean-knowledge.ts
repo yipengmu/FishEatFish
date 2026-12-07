@@ -158,15 +158,20 @@ for (const partner of partners) {
 
 for (const id of Object.keys(localFish).filter(isLocalFish)) {
   const fish = localFish[id];
+  const quiz = "quiz" in fish ? fish.quiz : {
+    question: `${fish.name}在哪里生活？`,
+    choices: [fish.home, fish.habitat === "淡水" ? "深海" : "高山溪流"],
+    correct: fish.home, explanation: `${fish.name}生活在${fish.home}。`,
+  };
+  const related = id === "yellowcroaker" ? "croaker" : id === "commoncarp" ? "crucian" :
+    fish.habitat === "淡水" ? "river" : "fishery";
   oceanKnowledge.push({
     id, specimen: id, theme: "水域伙伴", region: fish.home,
     title: fish.name, intro: `${fish.habitat} · ${fish.scientific}`,
     imageAlt: `${fish.name}的侧面示意`, observation: fish.feature,
     steps: [{ title: "吃什么", text: fish.diet }],
-    links: [{ id: fish.habitat === "淡水" ? "river" : "fishery", relation: "看看相关的水域" }],
-    question: `${fish.name}在哪里生活？`,
-    choices: [fish.home, fish.habitat === "淡水" ? "深海" : "高山溪流"],
-    correct: fish.home, explanation: `${fish.name}生活在${fish.home}。`,
+    links: [{ id: related, relation: "延伸观察" }],
+    ...quiz, choices: [...quiz.choices],
     source: [{ title: "物种与食性资料", url: fish.source }],
   });
 }
