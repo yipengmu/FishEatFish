@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { partners as FISH_CHOICES, type PlayerFishId } from "./partners";
 import { blocksAttack, createOrcaPhantoms, isHumpbackRamHit, isOrcaPhantomHit, isWeakerFishOnScreen, ORCA_PHANTOM_COUNT, orcaPhantomSweeps, type OrcaPhantom } from "./skill-rules";
 import { DEPTH_METRES, VIEW_METRES, WORLD_VIEW, followHorizontal, screenY, createSurfaceJump, surfaceJumpAt, growthLevel, growthStage, levelStart, playerSizeScale, evasionOnApproach, limitSwimSlope, patrolVelocity, predatorAction, steerFish } from "./ocean-rules";
@@ -12,6 +12,8 @@ import { WaterMap } from "./water-map";
 import { defaultRegionForPartner, waterRegions, type WaterRegion } from "./water-regions";
 import { commonFishCount, fishMotion, makeFish, makeItem, roamingFishCount, WORLD_SPEED_SCALE, type Entity } from "./game-entities";
 import QRCode from "qrcode";
+import { collectScenery, paintScenery, type SceneryNodes } from "./scenery-camera";
+import { createSpaceControl } from "./space-control";
 
 type Stage = "menu" | "select" | "playing" | "paused" | "over" | "won" | "swallowed";
 type Snapshot = {
@@ -34,12 +36,6 @@ type SkillCast = {
 const PLAYER_SPEED = 16;
 const PHONE_SPEED_MULTIPLIER = 1.2;
 const START_DEPTH = 52;
-const TERRAIN_PARALLAX = [["shore", .18], ["distance", .38], ["bed", .8], ["kelp", 1]] as const;
-const WATER_PARALLAX = [
-  ["light", .36, .12],
-  ["current", .68, .23],
-  ["particles", 1.05, .38],
-] as const;
 const JOYSTICK_MAX_TRAVEL_RATIO = 0.22;
 const TOUCH_RESPONSE_EXPONENT = 0.62;
 const OCEAN_POINTER_DEAD_ZONE = 0.75;
@@ -54,9 +50,6 @@ function gamePoint(event: { clientX: number; clientY: number }, rect: DOMRect, r
     ? { x: event.clientY - rect.top, y: rect.right - event.clientX }
     : { x: event.clientX - rect.left, y: event.clientY - rect.top };
 }
-
-// Each repeated tile is half the width and height of its CSS layer.
-const waterOffset = (distance: number) => `${(-50 * (distance - Math.floor(distance))).toFixed(3)}%`;
 
 const Fish = memo(function Fish({
   species = "coral",
@@ -175,7 +168,9 @@ export default function Home() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const oceanRef = useRef<HTMLElement | null>(null);
-  const waterMotionRef = useRef<HTMLDivElement | null>(null);
+  const sceneryNodesRef = useRef<SceneryNodes | null>(null);
+  const mobileRenderingRef = useRef(false);
+  const reducedMotionRef = useRef(false);
   const playerElementRef = useRef<HTMLDivElement | null>(null);
   const playerBodyRef = useRef<HTMLSpanElement | null>(null);
   const phantomElementsRef = useRef<(HTMLSpanElement | null)[]>([]);
@@ -444,31 +439,15 @@ export default function Home() {
     const height = oceanSizeRef.current.height || ocean.clientHeight;
     if (!width || !height) return;
 
-    const setStyle = (element: HTMLElement, name: string, value: string) => {
-      if (element.style.getPropertyValue(name) !== value) element.style.setProperty(name, value);
-    };
     const cameraLeft = cameraLeftRef.current;
-    setStyle(ocean, "--camera-x", `${cameraLeft}%`);
-    for (const [layer, factor] of TERRAIN_PARALLAX) {
-      // Each strip repeats after two viewport widths (an original and its reflection).
-      const phase = ((cameraLeft * factor % 200) + 200) % 200;
-      setStyle(ocean, `--scroll-${layer}`, `${-phase / 3}%`);
-    }
     const depth = playerRef.current.y;
-    const surface = screenY(0, depth);
-    setStyle(ocean, "--surface", `${surface}%`);
-    setStyle(ocean, "--bottom", `${screenY(100, depth)}%`);
-    setStyle(ocean, "--silt", String(clamp((depth - 62) / 36, 0, 1)));
-    setStyle(ocean, "--depth-shade", String(Math.max(0, depth) * .0035));
-    const waterMotion = waterMotionRef.current;
-    if (waterMotion) {
-      const cameraDepth = (screenY(0, START_DEPTH) - surface) / 100;
-      for (const [layer, horizontal, vertical] of WATER_PARALLAX) {
-        setStyle(waterMotion, `--water-shift-${layer}`,
-          `${waterOffset(cameraLeft / 100 * horizontal)}, ${waterOffset(cameraDepth * vertical)}`);
-      }
+    if (sceneryNodesRef.current) {
+      paintScenery(sceneryNodesRef.current, width, height, cameraLeft, depth, mobileRenderingRef.current, reducedMotionRef.current);
     }
-    if (depthLabel.current) depthLabel.current.textContent = depth < 0 ? "跃出水面" : `水深 ${(depth * DEPTH_METRES / 100).toFixed(1)} 米`;
+    const depthText = depth < 0 ? "跃出水面" : `水深 ${(depth * DEPTH_METRES / 100).toFixed(1)} 米`;
+    if (depthLabel.current && depthLabel.current.textContent !== depthText) {
+      depthLabel.current.textContent = depthText;
+    }
     playerElementRef.current?.style.setProperty("--facing", String(facing.current));
     const mudWake = clamp((depth - 84) / 12, 0, 1) * Math.min(1, Math.hypot(inputRef.current.x, inputRef.current.y));
     playerElementRef.current?.style.setProperty("--mud-wake", mudWake.toFixed(2));
@@ -511,6 +490,13 @@ export default function Home() {
     }
   }, []);
 
+  // Conditional scenery and transient effects can mount after the frame that
+  // requested them. Synchronize before paint to avoid a one-frame camera jump.
+  useLayoutEffect(() => {
+    if (oceanRef.current) sceneryNodesRef.current = collectScenery(oceanRef.current);
+    paintFrame();
+  });
+
   const paintStick = useCallback((next: { x: number; y: number }) => {
     if (joystickKnobRef.current) {
       joystickKnobRef.current.style.transform =
@@ -523,6 +509,8 @@ export default function Home() {
       const ocean = oceanRef.current;
       if (!ocean) return;
       rotatedRef.current = getComputedStyle(ocean).getPropertyValue("--quarter-turn").trim() === "1";
+      mobileRenderingRef.current = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+      reducedMotionRef.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       speedMultiplierRef.current = window.matchMedia("(pointer: coarse)").matches &&
         Math.min(ocean.clientWidth, ocean.clientHeight) <= 600 ? PHONE_SPEED_MULTIPLIER : 1;
       oceanSizeRef.current = { width: ocean.clientWidth, height: ocean.clientHeight };
@@ -1072,6 +1060,19 @@ export default function Home() {
 
   useEffect(() => {
     const keyState = new Set<string>();
+    const space = createSpaceControl({
+      skill: () => {
+        if (stageRef.current === "playing") activateSkill();
+      },
+      pause: () => {
+        if (stageRef.current !== "playing") return;
+        stageRef.current = "paused";
+        setStage("paused");
+        keyState.clear();
+        inputRef.current = { x: 0, y: 0 };
+        paintStick(inputRef.current);
+      },
+    });
     const updateKeys = () => {
       const x = Number(keyState.has("ArrowRight") || keyState.has("d")) -
         Number(keyState.has("ArrowLeft") || keyState.has("a"));
@@ -1088,9 +1089,9 @@ export default function Home() {
         keyState.add(event.key);
         updateKeys();
       }
-      if (event.key === " " && stageRef.current === "playing") {
-        setStage("paused");
-        stageRef.current = "paused";
+      if (event.key === " " && (stageRef.current === "playing" || stageRef.current === "paused")) {
+        event.preventDefault();
+        if (stageRef.current === "playing") space.down(event.repeat);
       }
       if (["e", "E", "Enter"].includes(event.key) && stageRef.current === "playing") {
         event.preventDefault();
@@ -1098,16 +1099,34 @@ export default function Home() {
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === " ") {
+        // Consume release while paused too, avoiding focused-button clicks.
+        if (stageRef.current === "playing" || stageRef.current === "paused") event.preventDefault();
+        space.up();
+      }
       keyState.delete(event.key);
       updateKeys();
     };
+    const clearInput = () => {
+      space.cancel();
+      keyState.clear();
+      updateKeys();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) clearInput();
+    };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearInput);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
+      clearInput();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", clearInput);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [activateSkill, libraryOpen, paintStick]);
+  }, [activateSkill, libraryOpen, paintStick, stage]);
 
   useEffect(
     () => () => {
@@ -1281,7 +1300,7 @@ export default function Home() {
           if (activeOceanPointerRef.current === event.pointerId) releaseStick();
         }}
       >
-        <div className="world-scroll" ref={waterMotionRef} aria-hidden="true">
+        <div className="world-scroll" aria-hidden="true">
           {stage === "menu" || stage === "select" ? <>
             <div className="parallax-layer parallax-far" />
             <div className="parallax-layer parallax-mid" />
@@ -1294,7 +1313,7 @@ export default function Home() {
         </div>
         {(stage === "playing" || stage === "paused" || stage === "swallowed") && <>
           <Waterscape region={snapshot.region} />
-          {splash && <div aria-hidden="true" key={splash.time} className={`water-splash ${splash.landing ? "landing" : ""}`} style={{left: `calc(${splash.x}% - var(--camera-x, 0%))`}}>
+          {splash && <div aria-hidden="true" key={splash.time} className={`water-splash ${splash.landing ? "landing" : ""}`} data-world-x={splash.x}>
             <b />{[-3,-2,-1,1,2,3].map(n => <i key={n} style={{"--drift": n * 8 + "px", "--lift": (-32 + Math.abs(n)*6) + "px"} as React.CSSProperties} />)}
           </div>}
         </>}
@@ -1407,7 +1426,7 @@ export default function Home() {
 
             {visibleCast?.targets.map(({ x, y }, index) => (
               <span key={`${visibleCast.startedAt}-${index}`} className="skill-impact" aria-hidden="true"
-                style={{ left: `calc(${x}% - var(--camera-x, 0%))`, top: `calc(var(--surface) + ${y * 100 / WORLD_VIEW}%)` }} />
+                data-world-x={x} data-world-y={y} />
             ))}
             {snapshot.entities.map((entity) => {
               const unknown =
@@ -1457,8 +1476,9 @@ export default function Home() {
               <div className="guide-card">
                 <span className="guide-spark">✦</span>
                 <div>
-                  <strong>{selectedFishInfo.skill} · 按 E 或点技能</strong>
+                  <strong>{selectedFishInfo.skill} · 短按空格或点技能</strong>
                   <small>{selectedFishInfo.effect}</small>
+                  <small>长按空格暂停</small>
                 </div>
               </div>
             )}

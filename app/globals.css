@@ -2055,7 +2055,7 @@ button {
 .depth-label {white-space:nowrap; font-variant-numeric:tabular-nums;}
 .hud .level-pill {width:auto; padding-inline:10px; gap:4px; flex-wrap:wrap; justify-content:center;}
 .hud .level-pill .depth-label {font-size:10px;}
-.surface-air { position:absolute; inset:0 0 auto; height:clamp(0%,var(--surface),100%); overflow:hidden; background:#8dd5ec; z-index:3; pointer-events:none; }
+.surface-air { position:absolute; inset:0 0 auto; height:100%; transform:translate3d(0,-100%,0); will-change:transform; overflow:hidden; background:#8dd5ec; z-index:3; pointer-events:none; }
 .surface-air::after { content:""; position:absolute; bottom:0; width:100%; height:4px; background:linear-gradient(90deg,#80e5ee,#e4fffe,#69c7d3); }
 .depth-shading {position:absolute;inset:0;pointer-events:none;background:#031d42;opacity:var(--depth-shade,0);z-index:1;}
 .stage-playing .sea-floor,.stage-paused .sea-floor {top:var(--bottom);bottom:auto;}
@@ -2234,6 +2234,8 @@ button {
 
 .skill-impact {
   position: absolute;
+  left: 0;
+  top: 0;
   z-index: 19;
   width: clamp(36px, calc(var(--metre) * .66), 88px);
   aspect-ratio: 1;
@@ -2658,14 +2660,15 @@ button {
   width: 300%;
   display: flex;
   pointer-events: none;
-  transform: translate3d(var(--strip-offset, 0%), 0, 0);
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
 }
 .scenery-tile { position: relative; flex: 1; min-width: 0; }
 .scenery-tile:nth-child(2), .scenery-tile:nth-child(2) .shore-place { transform: scaleX(-1); }
-.strip-shore { inset-block: 0; --strip-offset: var(--scroll-shore); }
-.strip-bed { z-index: 2; height: 58%; top: calc(var(--bottom) - 47%); --strip-offset: var(--scroll-bed); }
-.strip-kelp { z-index: 15; top: calc(var(--bottom) - 34%); height: 35%; --strip-offset: var(--scroll-kelp); }
-.strip-distance { height: 100%; top: calc(36% - var(--silt,0) * 38%); --strip-offset: var(--scroll-distance); }
+.strip-shore { inset-block: 0; }
+.strip-bed { z-index: 2; height: 58%; top: 0; }
+.strip-kelp { z-index: 15; top: 0; height: 35%; }
+.strip-distance { height: 100%; top: 0; }
 .panorama-shore {
   position: absolute;
   inset: auto 0 0;
@@ -2705,7 +2708,7 @@ button {
 }
 [data-region="south"] .kelp-fringe i { height: 38% !important; background: linear-gradient(95deg,#176557,#7bac65); }
 @keyframes kelp-current { from { transform: skewX(-8deg); } to { transform: skewX(6deg); } }
-.water-splash { z-index: 17; top: var(--surface); --spread: 1; }
+.water-splash { z-index: 17; left: 0; top: 0; --spread: 1; }
 .water-splash.landing { --spread: 1.5; }
 .water-splash b, .water-splash i { position: absolute; border-radius: 50%; }
 .water-splash b { width: 68px; height: 13px; border: 2px solid #edfffc; animation: surface-ring .62s ease-out both; }
@@ -2966,4 +2969,16 @@ button {
     margin: 0;
   }
   .browse-shell .pc-qr-card { display: none; }
+}
+
+/* Phone rendering prioritizes the camera and controls over decorative layers. */
+@media (hover: none) and (pointer: coarse) {
+  .strip-distance, .strip-kelp { display: none; }
+  .panorama-distance { mask-image: none; }
+  .water-motion-particles {
+    background-image: radial-gradient(circle at 30% 35%, var(--water-glint) 0 1px, transparent 2px);
+    opacity: .15;
+  }
+  .ocean::before, .bubble-field i { animation: none; }
+  .game-shell :is(.hud, .joystick, .skill-button, .level-pill) { backdrop-filter: none; }
 }
