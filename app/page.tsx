@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { partners as FISH_CHOICES, type PlayerFishId } from "./partners";
 import { blocksAttack, createOrcaPhantoms, isHumpbackRamHit, isOrcaPhantomHit, isWeakerFishOnScreen, ORCA_PHANTOM_COUNT, orcaPhantomSweeps, type OrcaPhantom } from "./skill-rules";
 import { DEPTH_METRES, VIEW_METRES, WORLD_VIEW, followHorizontal, screenY, createSurfaceJump, surfaceJumpAt, growthLevel, growthStage, levelStart, playerSizeScale, evasionOnApproach, limitSwimSlope, patrolVelocity, predatorAction, steerFish } from "./ocean-rules";
@@ -58,7 +58,7 @@ function gamePoint(event: { clientX: number; clientY: number }, rect: DOMRect, r
 // Each repeated tile is half the width and height of its CSS layer.
 const waterOffset = (distance: number) => `${(-50 * (distance - Math.floor(distance))).toFixed(3)}%`;
 
-function Fish({
+const Fish = memo(function Fish({
   species = "coral",
   player = false,
   level = 1,
@@ -98,7 +98,7 @@ function Fish({
       <span className="fish-smile" />
     </span>
   );
-}
+});
 
 function Treasure({ small = false }: { small?: boolean }) {
   return (
@@ -444,24 +444,27 @@ export default function Home() {
     const height = oceanSizeRef.current.height || ocean.clientHeight;
     if (!width || !height) return;
 
+    const setStyle = (element: HTMLElement, name: string, value: string) => {
+      if (element.style.getPropertyValue(name) !== value) element.style.setProperty(name, value);
+    };
     const cameraLeft = cameraLeftRef.current;
-    ocean.style.setProperty("--camera-x", `${cameraLeft}%`);
+    setStyle(ocean, "--camera-x", `${cameraLeft}%`);
     for (const [layer, factor] of TERRAIN_PARALLAX) {
       // Each strip repeats after two viewport widths (an original and its reflection).
       const phase = ((cameraLeft * factor % 200) + 200) % 200;
-      ocean.style.setProperty(`--scroll-${layer}`, `${-phase / 3}%`);
+      setStyle(ocean, `--scroll-${layer}`, `${-phase / 3}%`);
     }
     const depth = playerRef.current.y;
     const surface = screenY(0, depth);
-    ocean.style.setProperty("--surface", `${surface}%`);
-    ocean.style.setProperty("--bottom", `${screenY(100, depth)}%`);
-    ocean.style.setProperty("--silt", String(clamp((depth - 62) / 36, 0, 1)));
-    ocean.style.setProperty("--depth-shade", String(Math.max(0, depth) * .0035));
+    setStyle(ocean, "--surface", `${surface}%`);
+    setStyle(ocean, "--bottom", `${screenY(100, depth)}%`);
+    setStyle(ocean, "--silt", String(clamp((depth - 62) / 36, 0, 1)));
+    setStyle(ocean, "--depth-shade", String(Math.max(0, depth) * .0035));
     const waterMotion = waterMotionRef.current;
     if (waterMotion) {
       const cameraDepth = (screenY(0, START_DEPTH) - surface) / 100;
       for (const [layer, horizontal, vertical] of WATER_PARALLAX) {
-        waterMotion.style.setProperty(`--water-shift-${layer}`,
+        setStyle(waterMotion, `--water-shift-${layer}`,
           `${waterOffset(cameraLeft / 100 * horizontal)}, ${waterOffset(cameraDepth * vertical)}`);
       }
     }
@@ -494,6 +497,11 @@ export default function Home() {
     }
     for (const entity of entities) {
       const element = entityElementsRef.current.get(entity.id) ?? null;
+      if (!element) continue;
+      const visible = Math.abs(entity.x - cameraLeft - 50) < 85 &&
+        screenY(entity.y, depth) > -35 && screenY(entity.y, depth) < 135;
+      if (element.hidden === visible) element.hidden = !visible;
+      if (!visible) continue;
       move(element, entity.x, entity.y);
       if (entity.swim && element) {
         if (element.dataset.action !== entity.action) element.dataset.action = entity.action;
@@ -522,10 +530,15 @@ export default function Home() {
     };
 
     measure();
+    // Menu pages use the device orientation; gameplay can rotate the shell
+    // without a window resize. Remeasure that coordinate system change too.
+    const observer = new ResizeObserver(measure);
+    if (oceanRef.current) observer.observe(oceanRef.current);
     window.addEventListener("resize", measure, { passive: true });
     window.addEventListener("orientationchange", measure, { passive: true });
     window.visualViewport?.addEventListener("resize", measure, { passive: true });
     return () => {
+      observer.disconnect();
       window.removeEventListener("resize", measure);
       window.removeEventListener("orientationchange", measure);
       window.visualViewport?.removeEventListener("resize", measure);
@@ -937,6 +950,7 @@ export default function Home() {
               playerElementRef.current?.style.setProperty("--loss-x", `${mouthX}px`);
               playerElementRef.current?.style.setProperty("--loss-y", `${-dy * height / WORLD_VIEW}px`);
               predator?.setAttribute("data-feeding", "true");
+              nextEntities.push(...entitiesRef.current.slice(entitiesRef.current.indexOf(entity) + 1));
               break;
             }
             caughtFish = { species: next.species, level: next.level };
@@ -1229,7 +1243,9 @@ export default function Home() {
   };
 
   return (
-    <main className="game-shell">
+    <main className={`game-shell ${stage === "menu" || stage === "select" ? "browse-shell" : "play-shell"}`} onContextMenu={(event) => {
+      if (!(event.target as HTMLElement).closest(".knowledge-library")) event.preventDefault();
+    }}>
       <audio ref={musicRef} src="/audio/junior-conquerer.mp3" preload="auto" loop />
       <section
         ref={oceanRef}
@@ -1241,6 +1257,7 @@ export default function Home() {
           const target = event.target as HTMLElement;
           if (target.closest("[data-game-control]")) return;
           if (activeJoystickPointerRef.current !== null || activeOceanPointerRef.current !== null) return;
+          event.preventDefault();
           activeOceanPointerRef.current = event.pointerId;
           event.currentTarget.setPointerCapture(event.pointerId);
           updateOceanPointer(event);
@@ -1504,55 +1521,57 @@ export default function Home() {
           <div className="menu-screen">
             <div className="menu-fish school-one"><Fish species="lemon" /></div>
             <div className="menu-fish school-two"><Fish species="coral" /></div>
-            <div className="hero-fish"><Fish player="sturgeon" /></div>
-            <div className="brand-lockup">
-              <span className="eyebrow">江海生物探险</span>
-              <h1><em>FISH</em> EAT FISH</h1>
-              <p>从浙江的江海出发</p>
-            </div>
-            <div className="creator-credit" aria-label="作者穆宁">
-              <span className="creator-avatar">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/avatars/muning.png" alt="穆宁的头像" />
-              </span>
-              <span className="creator-copy">
-                <small>小小创作者</small>
-                <strong>穆宁</strong>
-              </span>
-              <span className="creator-spark" aria-hidden="true">✦</span>
-            </div>
-            <div className="pc-qr-card" aria-label="手机扫码进入游戏">
-              <div className="pc-qr-main">
-                <div className="pc-qr-copy">
-                  <span>手机一起玩</span>
-                  <strong>扫码进入</strong>
-                  <small>用手机打开海底冒险</small>
+            <div className="menu-content">
+              <div className="brand-lockup">
+                <span className="eyebrow">江海生物探险</span>
+                <h1><em>FISH</em> EAT FISH</h1>
+                <p>从浙江的江海出发</p>
+              </div>
+              <div className="hero-fish"><Fish player="sturgeon" /></div>
+              <div className="creator-credit" aria-label="作者穆宁">
+                <span className="creator-avatar">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/avatars/muning.png" alt="穆宁的头像" />
+                </span>
+                <span className="creator-copy">
+                  <small>小小创作者</small>
+                  <strong>穆宁</strong>
+                </span>
+                <span className="creator-spark" aria-hidden="true">✦</span>
+              </div>
+              <div className="pc-qr-card" aria-label="手机扫码进入游戏">
+                <div className="pc-qr-main">
+                  <div className="pc-qr-copy">
+                    <span>手机一起玩</span>
+                    <strong>扫码进入</strong>
+                    <small>用手机打开海底冒险</small>
+                  </div>
+                  <div className="pc-qr-frame">
+                    <canvas
+                      ref={qrCanvasRef}
+                      role="img"
+                      aria-label={shareUrl ? `扫码打开 ${shareUrl}` : "手机扫码进入游戏"}
+                    />
+                  </div>
                 </div>
-                <div className="pc-qr-frame">
-                  <canvas
-                    ref={qrCanvasRef}
-                    role="img"
-                    aria-label={shareUrl ? `扫码打开 ${shareUrl}` : "手机扫码进入游戏"}
-                  />
+                <span className="pc-qr-url">{shareUrl || "正在生成访问地址…"}</span>
+              </div>
+              <div className="mission-card">
+                <span className="mission-icon">★</span>
+                <div>
+                  <small>今日冒险</small>
+                  <strong>吃小鱼 · 长大 · 找秘宝</strong>
                 </div>
               </div>
-              <span className="pc-qr-url">{shareUrl || "正在生成访问地址…"}</span>
-            </div>
-            <div className="mission-card">
-              <span className="mission-icon">★</span>
-              <div>
-                <small>今日冒险</small>
-                <strong>吃小鱼 · 长大 · 找秘宝</strong>
+              <button type="button" className="start-button" onClick={() => setStage("select")}>
+                <span>选择水域伙伴</span>
+                <b>➤</b>
+              </button>
+              <button type="button" className="library-entry" onClick={() => setLibraryOpen(true)}>翻开江海生物知识库 ↗</button>
+              <div className="menu-footer">
+                <span>最高分 {bestScore}</span>
+                <span>拖动摇杆控制方向</span>
               </div>
-            </div>
-            <button type="button" className="start-button" onClick={() => setStage("select")}>
-              <span>选择水域伙伴</span>
-              <b>➤</b>
-            </button>
-            <button type="button" className="library-entry" onClick={() => setLibraryOpen(true)}>翻开江海生物知识库 ↗</button>
-            <div className="menu-footer">
-              <span>最高分 {bestScore}</span>
-              <span>拖动摇杆控制方向</span>
             </div>
           </div>
         )}
@@ -1568,7 +1587,29 @@ export default function Home() {
               <span className="select-count">图鉴 <strong>{FISH_CHOICES.filter(fish => discoveries.includes(fish.id)).length}</strong> / {FISH_CHOICES.length}</span>
             </header>
 
-            <WaterMap recommended={defaultRegion} onEnter={resetGame} />
+            <nav className="collection-tabs" aria-label="选择探索水域">
+              {(["中国水域", "远洋伙伴", "史前海洋"] as const).map(collection =>
+                <button key={collection} type="button" aria-pressed={selectedFishInfo.collection === collection}
+                  onClick={() => { if (selectedFishInfo.collection !== collection) selectPartner(FISH_CHOICES.find(fish => fish.collection === collection)!.id); }}>
+                  {collection} <small>{FISH_CHOICES.filter(fish => fish.collection === collection).length}</small>
+                </button>
+              )}
+            </nav>
+            <nav className="fish-roster" aria-label="可选择的伙伴">
+              {FISH_CHOICES.filter(fish => fish.collection === selectedFishInfo.collection).map((fish) => (
+                <button
+                  type="button"
+                  key={fish.id}
+                  className={selectedFish === fish.id ? "selected" : ""}
+                  onClick={() => selectPartner(fish.id)}
+                  aria-pressed={selectedFish === fish.id}
+                >
+                  <span className="roster-fish"><Fish player={fish.id} level={growthLevel(growthBook[fish.id] ?? 0)} /></span>
+                  <span>{fish.name}</span>
+                  <small>LV.{growthLevel(growthBook[fish.id] ?? 0)} · {fish.skill}</small>
+                </button>
+              ))}
+            </nav>
 
             <div className="fish-select-layout">
               <section className="fish-showcase" aria-live="polite">
@@ -1607,29 +1648,9 @@ export default function Home() {
               </div>
             </div>
 
-            <nav className="collection-tabs" aria-label="选择探索水域">
-              {(["中国水域", "远洋伙伴", "史前海洋"] as const).map(collection =>
-                <button key={collection} type="button" aria-pressed={selectedFishInfo.collection === collection}
-                  onClick={() => { if (selectedFishInfo.collection !== collection) selectPartner(FISH_CHOICES.find(fish => fish.collection === collection)!.id); }}>
-                  {collection} <small>{FISH_CHOICES.filter(fish => fish.collection === collection).length}</small>
-                </button>
-              )}
-            </nav>
-            <nav className="fish-roster" aria-label="可选择的伙伴">
-              {FISH_CHOICES.filter(fish => fish.collection === selectedFishInfo.collection).map((fish) => (
-                <button
-                  type="button"
-                  key={fish.id}
-                  className={selectedFish === fish.id ? "selected" : ""}
-                  onClick={() => selectPartner(fish.id)}
-                  aria-pressed={selectedFish === fish.id}
-                >
-                  <span className="roster-fish"><Fish player={fish.id} level={growthLevel(growthBook[fish.id] ?? 0)} /></span>
-                  <span>{fish.name}</span>
-                  <small>LV.{growthLevel(growthBook[fish.id] ?? 0)} · {fish.skill}</small>
-                </button>
-              ))}
-            </nav>
+
+            <WaterMap recommended={defaultRegion} onEnter={resetGame} />
+
           </div>
         )}
 

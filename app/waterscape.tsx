@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { memo, useEffect, useRef, type ReactNode } from "react";
 import { waterRegions, type WaterRegion } from "./water-regions";
 
 type Brush = CanvasRenderingContext2D;
@@ -126,7 +126,7 @@ function Panorama({ region, layer }: { region: WaterRegion; layer: "bed" | "dist
   return <canvas aria-hidden="true" className={'panorama-' + layer} ref={ref} width={1200} height={300} />;
 }
 
-export function Waterscape({ region }: { region: WaterRegion }) {
+export const Waterscape = memo(function Waterscape({ region }: { region: WaterRegion }) {
   return <>
     <div aria-hidden="true" className="water-column" />
     <ScrollingStrip layer="distance"><Panorama region={region} layer="distance" /></ScrollingStrip>
@@ -137,4 +137,4 @@ export function Waterscape({ region }: { region: WaterRegion }) {
       <i key={x} style={{left: x + "%", height: (43 + (i*23)%55) + "%", animationDelay: -i*.43 + "s"}} />
     )}</div></ScrollingStrip>
   </>;
-}
+});

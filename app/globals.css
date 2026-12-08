@@ -46,17 +46,17 @@ button {
   position: fixed;
   inset: 0;
   width: 100%;
-  height: 100%;
+  height: 100dvh;
   display: grid;
   place-items: center;
   overflow: hidden;
-  touch-action: none;
+  touch-action: auto;
   background: #053c62;
 }
 
-/* Keep every screen in one landscape coordinate system on phones. */
+/* Only the playfield needs landscape coordinates on portrait phones. */
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 600px) {
-  .game-shell {
+  .game-shell.play-shell {
     --quarter-turn: 1;
     --safe-top: env(safe-area-inset-right, 0px);
     --safe-right: env(safe-area-inset-bottom, 0px);
@@ -77,7 +77,7 @@ button {
   min-height: 0;
   overflow: hidden;
   isolation: isolate;
-  touch-action: none;
+  touch-action: auto;
   background:
     radial-gradient(circle at 82% 16%, rgba(157, 255, 240, 0.2), transparent 24%),
     linear-gradient(180deg, #0aa6c7 0%, #0784b0 34%, #086b9f 67%, #075485 100%);
@@ -2783,3 +2783,187 @@ button {
   .stage-swallowed .entity[data-feeding] > .partner-art { animation: none; }
 }
 @keyframes eaten-fade { to { opacity: 0; } }
+
+/* Only live controls own gestures; scrollable overlays must have no blocking ancestor. */
+.ocean.stage-playing { touch-action: none; }
+.game-shell, .game-shell * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.knowledge-library, .knowledge-library * {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.game-shell img { -webkit-user-drag: none; }
+.game-modal { min-height: 0; overscroll-behavior: contain; touch-action: auto; }
+.game-modal > * { flex-shrink: 0; }
+.game-modal.over-modal { overflow: hidden; }
+.over-modal > .round-discovery {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: auto;
+}
+.round-actions { gap: 8px; }
+@container game (max-height: 450px) {
+  .game-modal.over-modal { padding: 10px 14px; gap: 8px; }
+  .round-header h2 { margin: 0; font-size: 21px; }
+  .discovery-info h3 { font-size: 23px; }
+}
+@media (hover: none) and (pointer: coarse) {
+  /* Avoid multiple large gradient textures and animated image decoding on phones. */
+  .water-motion-light, .water-motion-current { display: none; }
+  .world-scroll:has(.water-motion-layer) { mask-image: none; }
+  .stage-playing .entity.fish > .partner-art,
+  .stage-playing .player-body > .partner-art,
+  .stage-playing .orca-phantom .partner-art {
+    --portrait: var(--still);
+    animation: none;
+    filter: none;
+  }
+  .stage-playing .partner-art > i { display: none; }
+  .kelp-fringe i { animation: none; }
+}
+
+/* Let the browser map scroll gestures through the phone's rotated game shell. */
+.knowledge-catalog, .knowledge-article, .knowledge-cards { touch-action: auto; }
+
+/* Browsing pages follow document flow. Only game sprites and map pins need coordinates. */
+.menu-content { display: contents; }
+.browse-shell .menu-screen,
+.browse-shell .select-screen {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  touch-action: auto;
+  padding: max(20px, var(--safe-top)) max(16px, var(--safe-right))
+    max(24px, var(--safe-bottom)) max(16px, var(--safe-left));
+}
+.browse-shell .select-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.browse-shell .select-screen > * { flex: none; min-width: 0; }
+.browse-shell .select-header {
+  width: min(100%, 1050px);
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.browse-shell .select-title { min-width: 0; }
+.browse-shell .select-header h1 { font-size: clamp(20px, 3.5cqw, 32px); overflow-wrap: anywhere; }
+.browse-shell .collection-tabs { flex-wrap: wrap; }
+.browse-shell .collection-tabs button { min-height: 44px; }
+.browse-shell .fish-roster {
+  width: min(100%, 1050px);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr));
+  gap: 12px;
+  padding: 6px 5px 12px;
+  overflow: visible;
+}
+.browse-shell .fish-roster button { width: 100%; min-width: 0; min-height: 64px; height: auto; }
+.browse-shell .fish-roster button.selected { transform: translateY(-2px); }
+.browse-shell .fish-select-layout {
+  width: min(100%, 1050px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  margin: 0;
+}
+.browse-shell .fish-showcase {
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 8px;
+}
+.browse-shell .showcase-badge, .browse-shell .fish-number,
+.browse-shell .showcase-name {
+  position: static;
+  inset: auto;
+  transform: none;
+  margin: 0;
+}
+.browse-shell .showcase-badge { justify-self: start; align-self: center; }
+.browse-shell .fish-number { justify-self: end; min-height: 44px; letter-spacing: 0; }
+.browse-shell .showcase-fish {
+  grid-column: 1 / -1;
+  width: min(100%, 440px);
+  height: auto;
+  aspect-ratio: 1.8;
+  justify-self: center;
+}
+.browse-shell .showcase-glow { inset: 12% 10%; width: 80%; margin: auto; pointer-events: none; }
+.browse-shell .showcase-name { grid-column: 1 / -1; width: 100%; min-width: 0; }
+.browse-shell .fish-profile-actions { min-width: 0; width: 100%; gap: 16px; }
+.browse-shell .profile-title { gap: 8px; flex-wrap: wrap; }
+.browse-shell .nature-note { font-size: 14px; line-height: 1.65; }
+.browse-shell .skill-card p { font-size: 12px; line-height: 1.5; }
+.browse-shell .profile-read { min-height: 44px; }
+.browse-shell .launch-button { width: 100%; min-height: 62px; }
+.browse-shell .water-map {
+  position: relative;
+  inset: auto;
+  align-self: center;
+  width: min(100%, 520px);
+  margin: 0;
+}
+.browse-shell .water-map-chart { height: 180px; }
+@container game (max-width: 700px) {
+  .browse-shell .fish-select-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .browse-shell .select-count { font-size: 11px !important; letter-spacing: 0; }
+  .browse-shell .select-count strong { font-size: 14px; }
+  .browse-shell .select-title > span { font-size: 9px; letter-spacing: 1px; }
+  .browse-shell .select-back { width: 44px; height: 44px; }
+}
+@container game (max-width: 1000px) or (max-height: 600px) {
+  .browse-shell .menu-screen { display: flex; justify-content: flex-start; gap: 0; }
+  .browse-shell .menu-content {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    width: min(100%, 480px);
+    margin-block: auto;
+    flex: none;
+  }
+  .browse-shell .menu-content > * { flex: none; max-width: 100%; }
+  .browse-shell .brand-lockup { width: 100%; margin: 0; }
+  .browse-shell .brand-lockup h1 { font-size: clamp(36px, 12cqw, 64px); line-height: 1; letter-spacing: -2px; }
+  .browse-shell .brand-lockup p { margin: 12px 0 0; }
+  .browse-shell .hero-fish {
+    position: relative;
+    inset: auto;
+    width: min(65cqw, 240px);
+    height: auto;
+    aspect-ratio: 1.8;
+    opacity: 1;
+    pointer-events: none;
+  }
+  .browse-shell .menu-fish { display: none; }
+  .browse-shell .creator-credit { margin: 0; transform: none; }
+  .browse-shell .mission-card { width: 100%; justify-content: center; margin: 0; }
+  .browse-shell .start-button { width: 100%; min-width: 0; min-height: 56px; margin: 0; }
+  .browse-shell .library-entry { min-height: 44px; margin: 0; }
+  .browse-shell .menu-footer {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 20px;
+    margin: 0;
+  }
+  .browse-shell .pc-qr-card { display: none; }
+}
