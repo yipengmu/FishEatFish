@@ -3,17 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { partners as FISH_CHOICES, type PlayerFishId } from "./partners";
 import { blocksAttack, createOrcaPhantoms, isHumpbackRamHit, isOrcaPhantomHit, isWeakerFishOnScreen, ORCA_PHANTOM_COUNT, orcaPhantomSweeps, type OrcaPhantom } from "./skill-rules";
-import { DEPTH_METRES, VIEW_METRES, WORLD_VIEW, followHorizontal, screenY, createSurfaceJump, surfaceJumpAt, growthLevel, growthStage, levelStart, playerSizeScale, evasionOnApproach, limitSwimSlope, patrolVelocity, steerFish } from "./ocean-rules";
+import { DEPTH_METRES, VIEW_METRES, WORLD_VIEW, followHorizontal, screenY, createSurfaceJump, surfaceJumpAt, growthLevel, growthStage, levelStart, playerSizeScale, evasionOnApproach, limitSwimSlope, patrolVelocity, predatorAction, steerFish } from "./ocean-rules";
 import { KnowledgeLibrary } from "./knowledge-library";
 import { isLocalFish, speciesProfile, type SpeciesId } from "./fish-archive";
 import { RoundDiscovery, SpeciesCard } from "./round-discovery";
 import { Waterscape } from "./waterscape";
 import { WaterMap } from "./water-map";
 import { defaultRegionForPartner, waterRegions, type WaterRegion } from "./water-regions";
-import { commonFishCount, makeFish, makeItem, WORLD_SPEED_SCALE, type Entity } from "./game-entities";
+import { commonFishCount, fishMotion, makeFish, makeItem, roamingFishCount, WORLD_SPEED_SCALE, type Entity } from "./game-entities";
 import QRCode from "qrcode";
 
-type Stage = "menu" | "select" | "playing" | "paused" | "over" | "won";
+type Stage = "menu" | "select" | "playing" | "paused" | "over" | "won" | "swallowed";
 type Snapshot = {
   region: WaterRegion;
   cameraLeft: number;
@@ -32,6 +32,7 @@ type SkillCast = {
 };
 
 const PLAYER_SPEED = 16;
+const PHONE_SPEED_MULTIPLIER = 1.2;
 const START_DEPTH = 52;
 const TERRAIN_PARALLAX = [["shore", .18], ["distance", .38], ["bed", .8], ["kelp", 1]] as const;
 const WATER_PARALLAX = [
@@ -46,6 +47,13 @@ const SKILL_CAST_VISUAL_MS = 1000;
 
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
+
+// Invert the shell's clockwise quarter turn before interpreting a touch.
+function gamePoint(event: { clientX: number; clientY: number }, rect: DOMRect, rotated: boolean) {
+  return rotated
+    ? { x: event.clientY - rect.top, y: rect.right - event.clientX }
+    : { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
 
 // Each repeated tile is half the width and height of its CSS layer.
 const waterOffset = (distance: number) => `${(-50 * (distance - Math.floor(distance))).toFixed(3)}%`;
@@ -119,6 +127,8 @@ export default function Home() {
   const [guideVisible, setGuideVisible] = useState(false);
   const [levelFlash, setLevelFlash] = useState<{ level: number }>();
   const [catchNotice, setCatchNotice] = useState<{ species: SpeciesId; level: number; expiresAt: number }>();
+  type Bite = { id: number; species: SpeciesId; dx: number; dy: number; facing: number; common: boolean };
+  const [bites, setBites] = useState<Bite[]>([]);
   const lastCollectedFish = useRef<SpeciesId | undefined>(undefined);
   const [treasureSpecies, setTreasureSpecies] = useState<SpeciesId>("anchovy");
   const [shareUrl, setShareUrl] = useState("");
@@ -157,6 +167,7 @@ export default function Home() {
   const seenRef = useRef(new Set<SpeciesId>());
   const lastFrameRef = useRef(0);
   const nextIdRef = useRef(20);
+  const nextRoamingFishRef = useRef(commonFishCount + roamingFishCount);
   const treasureRef = useRef(false);
   const guideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const levelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -172,6 +183,9 @@ export default function Home() {
   const biteAnimationRef = useRef<Animation | null>(null);
   const entityElementsRef = useRef(new Map<number, HTMLDivElement>());
   const joystickKnobRef = useRef<HTMLDivElement | null>(null);
+  const joystickRef = useRef<HTMLDivElement | null>(null);
+  const rotatedRef = useRef(false);
+  const speedMultiplierRef = useRef(1);
   const oceanSizeRef = useRef({ width: 0, height: 0 });
   const activeOceanPointerRef = useRef<number | null>(null);
   const activeJoystickPointerRef = useRef<number | null>(null);
@@ -482,6 +496,7 @@ export default function Home() {
       const element = entityElementsRef.current.get(entity.id) ?? null;
       move(element, entity.x, entity.y);
       if (entity.swim && element) {
+        if (element.dataset.action !== entity.action) element.dataset.action = entity.action;
         element.style.setProperty("--npc-facing", String(entity.swim.facing));
         element.style.setProperty("--npc-pitch", `${entity.swim.pitch.toFixed(1)}deg`);
       }
@@ -491,7 +506,7 @@ export default function Home() {
   const paintStick = useCallback((next: { x: number; y: number }) => {
     if (joystickKnobRef.current) {
       joystickKnobRef.current.style.transform =
-        `translate3d(${next.x * 28}px, ${next.y * 28}px, 0)`;
+        `translate3d(${next.x * 40}%, ${next.y * 40}%, 0)`;
     }
   }, []);
 
@@ -499,6 +514,9 @@ export default function Home() {
     const measure = () => {
       const ocean = oceanRef.current;
       if (!ocean) return;
+      rotatedRef.current = getComputedStyle(ocean).getPropertyValue("--quarter-turn").trim() === "1";
+      speedMultiplierRef.current = window.matchMedia("(pointer: coarse)").matches &&
+        Math.min(ocean.clientWidth, ocean.clientHeight) <= 600 ? PHONE_SPEED_MULTIPLIER : 1;
       oceanSizeRef.current = { width: ocean.clientWidth, height: ocean.clientHeight };
       paintFrame();
     };
@@ -553,6 +571,19 @@ export default function Home() {
     [bestScore, gainExperience, playTone, syncSnapshot],
   );
 
+  useEffect(() => {
+    if (stage !== "swallowed") return;
+    const timer = window.setTimeout(() => finishGame("over"), 520);
+    return () => window.clearTimeout(timer);
+  }, [stage, finishGame]);
+
+  useEffect(() => {
+    const bite = biteAnimationRef.current;
+    if (stage === "paused") bite?.pause();
+    if (stage === "playing" && bite?.playState === "paused") bite.play();
+    if (stage === "swallowed") bite?.cancel();
+  }, [stage]);
+
   const resetGame = useCallback((region: WaterRegion) => {
     requestFullscreen();
     regionRef.current = region;
@@ -563,6 +594,8 @@ export default function Home() {
     setAttacker(undefined);
     lastCollectedFish.current = undefined;
     setCatchNotice(undefined);
+    setBites([]);
+    for (const element of entityElementsRef.current.values()) element.removeAttribute("data-feeding");
     biteAnimationRef.current?.cancel();
     lastHitRef.current = -Infinity;
     playerRef.current = { x: 24, y: START_DEPTH };
@@ -580,9 +613,9 @@ export default function Home() {
     skillActiveUntilRef.current = 0;
     orcaChargeRef.current = null;
     nextIdRef.current = 20;
-    const { habitat } = waterRegions[region];
-    entitiesRef.current = Array.from({ length: commonFishCount + 6 }, (_, index) =>
-      makeFish(index + 1, index, now, levelRef.current, habitat),
+    nextRoamingFishRef.current = commonFishCount + roamingFishCount;
+    entitiesRef.current = Array.from({ length: nextRoamingFishRef.current }, (_, index) =>
+      makeFish(index + 1, index, now, levelRef.current, region),
     );
     if (selectedFish === "minnow") {
       entitiesRef.current.push(makeItem(nextIdRef.current++, "crustacean", now), makeItem(nextIdRef.current++, "crustacean", now));
@@ -709,7 +742,7 @@ export default function Home() {
       const sprint = role === "sturgeon" && active;
       const ramming = role === "humpback" && active;
       const current = role === "whitetip" && !active && playerRef.current.y > 36 && playerRef.current.y < 66 ? -6 : 0;
-      const speed = PLAYER_SPEED * (sprint || ramming ? 2.6 : 1);
+      const speed = PLAYER_SPEED * fishMotion[role].pace * speedMultiplierRef.current * (sprint || ramming ? 2.6 : 1);
       const horizontal = ramming || (sprint && !input.x && !input.y) ? facing.current : input.x;
       const vertical = ramming ? 0 : input.y;
       const swimmer = playerRef.current;
@@ -747,7 +780,7 @@ export default function Home() {
 
       let collectedScore = 0;
       let caughtFish: { species: SpeciesId; level: number } | undefined;
-      let playerCaughtFish = false;
+      const mouthful: Bite[] = [];
       let eatenBy: SpeciesId | undefined;
       let won = false;
       let presentationChanged = false;
@@ -781,27 +814,33 @@ export default function Home() {
           const dy = player.y - entity.y;
           const distance = Math.hypot(dx, dy);
           const age = entity.swim.age + dt;
-          let target = patrolVelocity(-entity.vx, entity.phase, age, entity.x - cameraLeft, entity.y);
+          const motion = fishMotion[next.species];
+          let target = patrolVelocity(-entity.vx, entity.phase, age / motion.beat, entity.x - cameraLeft, entity.y);
           const { width, height } = oceanSizeRef.current;
           const aspect = width / Math.max(1, height);
           const slopeScale = aspect * WORLD_VIEW / 100;
           const advanced = entity.alertSwimmer;
           const canReact = !airborne && !(role === "alligator" && active);
-          if (advanced && canReact) {
+          const hunt = canReact && next.level > levelRef.current
+            ? predatorAction(next.attack, now, dx, dy, slopeScale, motion.pace) : undefined;
+          next.attack = hunt?.attack;
+          next.action = hunt?.action ?? "patrol";
+          if (!dangerous && canReact) {
             next.dodge = evasionOnApproach(next.dodge, now, dx, dy, entity.y, entity.swim.facing,
               { x: horizontal, y: vertical }, slopeScale);
           }
-          if (canReact && next.dodge && now - next.dodge.start < 760) {
-            const burst = -entity.vx * 2.2;
+          if (hunt) {
+            target = hunt.velocity ?? { x: target.x * .6, y: target.y * .6 };
+          } else if (!dangerous && canReact && next.dodge && now - next.dodge.start < 760) {
+            next.action = "flee";
+            const burst = -entity.vx * (advanced ? 2.6 : 1.85);
             target = { x: next.dodge.direction * burst, y: next.dodge.rise * burst * slopeScale * .5 };
-          } else if (canReact && dangerous && distance < 38 && Math.abs(dx) * slopeScale > Math.abs(dy) * .6 && distance > .1) {
-            const chase = (unknown ? 3.5 : 5 + Math.min(5, next.level)) * WORLD_SPEED_SCALE;
-            const lunge = 1 + .7 * Math.max(0, Math.sin(age * 3.8 + entity.phase)) ** 4;
-            target = { x: target.x * .22 + dx / distance * chase * lunge,
-              y: target.y * .24 + dy / distance * chase * lunge };
+          } else if (canReact && dangerous && distance < 38 && distance > .1) {
+            const chase = -entity.vx * (unknown ? .85 : 1.45);
+            target = { x: dx / distance * chase, y: dy / distance * chase };
           }
           const steered = steerFish(entity.swim.velocity, target, dt);
-          const velocity = limitSwimSlope(steered, aspect, advanced ? 25 : 12);
+          const velocity = limitSwimSlope(steered, aspect, hunt?.action === "strike" ? 42 : advanced ? 25 : 12);
           const swimFacing = Math.abs(velocity.x) > .65 ? Math.sign(velocity.x) : entity.swim.facing;
           const angle = Math.atan2(velocity.y * height / WORLD_VIEW, Math.max(.5, Math.abs(velocity.x)) * width / 100);
           const tilt = swimFacing * clamp(angle * 180 / Math.PI, -27, 27);
@@ -820,7 +859,7 @@ export default function Home() {
             ...next,
             x: cameraLeft + (screenX < 0 ? 104 + Math.random() * 16 : -4 - Math.random() * 16),
             y: 14 + Math.random() * 72,
-            dodge: undefined,
+            dodge: undefined, attack: undefined, action: "patrol",
             phase: next.swim ? Math.random() * 6 : next.phase,
             swim: next.swim && { age: 0, velocity: { x: next.vx, y: 0 }, facing: -1, pitch: 0 },
             familiarAt:
@@ -890,10 +929,19 @@ export default function Home() {
                 continue;
               }
               eatenBy = next.species;
+              const side = dx >= 0 ? 1 : -1;
+              if (next.swim) next.swim = { ...next.swim, facing: side };
+              nextEntities.push(next);
+              const predator = entityElementsRef.current.get(next.id);
+              const mouthX = -dx * width / 100 + side * (predator?.offsetWidth ?? 0) * .3;
+              playerElementRef.current?.style.setProperty("--loss-x", `${mouthX}px`);
+              playerElementRef.current?.style.setProperty("--loss-y", `${-dy * height / WORLD_VIEW}px`);
+              predator?.setAttribute("data-feeding", "true");
               break;
             }
             caughtFish = { species: next.species, level: next.level };
-            playerCaughtFish ||= playerContact && fishCanBeCaught;
+            if (playerContact && fishCanBeCaught) mouthful.push({ id: next.id, species: next.species,
+              dx: -dx, dy: -dy, facing: next.swim?.facing ?? -1, common: next.commonSlot !== undefined });
             lastCollectedFish.current = next.species;
             seenRef.current.add(next.species);
             collectedScore += next.commonSlot !== undefined ? 30 : 45 + Math.min(next.level, 4) * 35;
@@ -913,14 +961,18 @@ export default function Home() {
       if (eatenBy) {
         setAttacker(eatenBy);
         entitiesRef.current = nextEntities;
-        finishGame("over");
+        paintFrame(nextEntities);
+        syncSnapshot();
+        stageRef.current = "swallowed";
+        setStage("swallowed");
         return;
       }
       if (caughtFish) {
         setCatchNotice({ ...caughtFish, expiresAt: now + 4400 });
         const body = playerBodyRef.current;
         const previousBite = biteAnimationRef.current;
-        if (playerCaughtFish && body && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        if (mouthful.length) setBites(previous => [...previous, ...mouthful]);
+        if (mouthful.length && body && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
           const startPose = previousBite?.playState === "running" ? getComputedStyle(body).transform : "none";
           previousBite?.cancel();
           biteAnimationRef.current = body.animate([
@@ -951,10 +1003,10 @@ export default function Home() {
       }
 
       // Replace the same school slot so repeated catches preserve the habitat mix.
-      const { habitat } = waterRegions[regionRef.current];
+      const region = regionRef.current;
       for (let slot = 0; slot < commonFishCount; slot++) {
         if (nextEntities.some(entity => entity.commonSlot === slot)) continue;
-        const arriving = makeFish(nextIdRef.current++, slot, now, levelRef.current, habitat);
+        const arriving = makeFish(nextIdRef.current++, slot, now, levelRef.current, region);
         nextEntities.push({ ...arriving, x: cameraLeft + (facing.current < 0 ? -4 - Math.random() * 12 : 104 + Math.random() * 12) });
         presentationChanged = true;
       }
@@ -966,10 +1018,10 @@ export default function Home() {
           presentationChanged = true;
         }
       }
-      const missingFish = 6 - nextEntities.filter(item => item.kind === "fish" && item.commonSlot === undefined).length;
+      const missingFish = roamingFishCount - nextEntities.filter(item => item.kind === "fish" && item.commonSlot === undefined).length;
       if (missingFish > 0) presentationChanged = true;
       for (let i = 0; i < missingFish; i += 1) {
-        const arriving = makeFish(nextIdRef.current++, commonFishCount + (nextIdRef.current % 6), now, levelRef.current, habitat);
+        const arriving = makeFish(nextIdRef.current++, nextRoamingFishRef.current++, now, levelRef.current, region);
         nextEntities.push({ ...arriving, x: cameraLeft + (facing.current < 0 ? -12 - i * 2 : 112 + i * 2) });
 
       }
@@ -1080,11 +1132,13 @@ export default function Home() {
   const skillActive = skillClock < skillActiveUntil;
   const visibleCast = skillCast && skillClock < skillCast.startedAt + SKILL_CAST_VISUAL_MS ? skillCast : null;
 
-  const updateStick = (event: React.PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - (rect.left + rect.width / 2);
-    const y = event.clientY - (rect.top + rect.height / 2);
-    const max = rect.width * JOYSTICK_MAX_TRAVEL_RATIO;
+  const updateStick = useCallback((event: PointerEvent) => {
+    const stick = joystickRef.current;
+    if (!stick) return;
+    const point = gamePoint(event, stick.getBoundingClientRect(), rotatedRef.current);
+    const x = point.x - stick.offsetWidth / 2;
+    const y = point.y - stick.offsetHeight / 2;
+    const max = stick.offsetWidth * JOYSTICK_MAX_TRAVEL_RATIO;
     const length = Math.hypot(x, y);
     const rawStrength = clamp(length / max, 0, 1);
     const strength = event.pointerType === "touch"
@@ -1095,50 +1149,55 @@ export default function Home() {
       : { x: 0, y: 0 };
     inputRef.current = next;
     paintStick(next);
-  };
+  }, [paintStick]);
 
-  const releaseStick = () => {
+  const releaseStick = useCallback(() => {
     activeOceanPointerRef.current = null;
     activeJoystickPointerRef.current = null;
     inputRef.current = { x: 0, y: 0 };
     paintStick(inputRef.current);
-  };
+  }, [paintStick]);
+
+  // Track the original finger across the window even if capture is lost.
+  useEffect(() => {
+    if (stage !== "playing") return;
+    const move = (event: PointerEvent) => {
+      if (event.pointerId === activeJoystickPointerRef.current) updateStick(event);
+    };
+    const end = (event: PointerEvent) => {
+      if (event.pointerId === activeJoystickPointerRef.current) releaseStick();
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", end, true);
+    window.addEventListener("pointercancel", end, true);
+    window.addEventListener("blur", releaseStick);
+    return () => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", end, true);
+      window.removeEventListener("pointercancel", end, true);
+      window.removeEventListener("blur", releaseStick);
+      releaseStick();
+    };
+  }, [stage, updateStick, releaseStick]);
 
   const beginJoystickPointer = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (stageRef.current !== "playing") return;
+    if (stageRef.current !== "playing" || activeJoystickPointerRef.current !== null) return;
     event.preventDefault();
     event.stopPropagation();
+    activeOceanPointerRef.current = null;
     activeJoystickPointerRef.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
-    updateStick(event);
-  };
-
-  const moveJoystickPointer = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (activeJoystickPointerRef.current !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    // Keep accepting movement for the active touch even if a mobile browser
-    // reports pointer capture as lost while the finger crosses the knob edge.
-    updateStick(event);
-  };
-
-  const endJoystickPointer = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (activeJoystickPointerRef.current !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    releaseStick();
+    updateStick(event.nativeEvent);
   };
 
   const updateOceanPointer = (event: React.PointerEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     if (target.closest("[data-game-control]")) return;
 
-    const rect = event.currentTarget.getBoundingClientRect();
-    const pointerX = ((event.clientX - rect.left) / rect.width) * 100;
-    const pointerY = ((event.clientY - rect.top) / rect.height) * 100;
+    const ocean = event.currentTarget;
+    const point = gamePoint(event, ocean.getBoundingClientRect(), rotatedRef.current);
+    const pointerX = point.x / ocean.clientWidth * 100;
+    const pointerY = point.y / ocean.clientHeight * 100;
     const dx = pointerX + cameraLeftRef.current - playerRef.current.x;
     const dy = (pointerY - screenY(playerRef.current.y, playerRef.current.y)) * WORLD_VIEW / 100;
     const length = Math.hypot(dx, dy);
@@ -1181,6 +1240,7 @@ export default function Home() {
           if (stageRef.current !== "playing") return;
           const target = event.target as HTMLElement;
           if (target.closest("[data-game-control]")) return;
+          if (activeJoystickPointerRef.current !== null || activeOceanPointerRef.current !== null) return;
           activeOceanPointerRef.current = event.pointerId;
           event.currentTarget.setPointerCapture(event.pointerId);
           updateOceanPointer(event);
@@ -1200,7 +1260,9 @@ export default function Home() {
           }
           releaseStick();
         }}
-        onPointerCancel={releaseStick}
+        onPointerCancel={(event) => {
+          if (activeOceanPointerRef.current === event.pointerId) releaseStick();
+        }}
       >
         <div className="world-scroll" ref={waterMotionRef} aria-hidden="true">
           {stage === "menu" || stage === "select" ? <>
@@ -1213,7 +1275,7 @@ export default function Home() {
             <div className="water-motion-layer water-motion-particles" />
           </>}
         </div>
-        {(stage === "playing" || stage === "paused") && <>
+        {(stage === "playing" || stage === "paused" || stage === "swallowed") && <>
           <Waterscape region={snapshot.region} />
           {splash && <div aria-hidden="true" key={splash.time} className={`water-splash ${splash.landing ? "landing" : ""}`} style={{left: `calc(${splash.x}% - var(--camera-x, 0%))`}}>
             <b />{[-3,-2,-1,1,2,3].map(n => <i key={n} style={{"--drift": n * 8 + "px", "--lift": (-32 + Math.abs(n)*6) + "px"} as React.CSSProperties} />)}
@@ -1276,14 +1338,28 @@ export default function Home() {
               ref={playerElementRef}
               className="player-wrap"
               data-level={snapshot.level}
+              data-gait={fishMotion[selectedFish].gait}
               style={{
                 left: 0,
                 top: 0,
-                transform: `translate3d(${snapshot.player.x - snapshot.cameraLeft}vw, ${screenY(snapshot.player.y, snapshot.player.y)}vh, 0) translate(-50%, -50%)`,
+                transform: `translate3d(${snapshot.player.x - snapshot.cameraLeft}cqw, ${screenY(snapshot.player.y, snapshot.player.y)}cqh, 0) translate(-50%, -50%)`,
+                "--beat": `${fishMotion[selectedFish].beat}s`,
                 "--player-size": playerSizeScale(snapshot.level),
               } as React.CSSProperties}
             >
               <span className="player-shadow" />
+              {bites.map(bite => (
+                <span key={bite.id} className="swallowed-prey" aria-hidden="true"
+                  onAnimationEnd={event => {
+                    if (event.target === event.currentTarget) setBites(items => items.filter(item => item.id !== bite.id));
+                  }}
+                  style={{
+                    "--from-x": `${bite.dx}cqw`, "--from-y": `${bite.dy * 100 / WORLD_VIEW}cqh`,
+                    "--prey-facing": bite.facing, width: bite.common ? "clamp(38px, calc(var(--metre) * .74), 88px)" : "var(--metre)",
+                  } as React.CSSProperties}>
+                  <Fish player={bite.species} />
+                </span>
+              ))}
               {visibleCast && (
                 <span key={visibleCast.startedAt} className="skill-cast" aria-hidden="true" />
               )}
@@ -1331,16 +1407,18 @@ export default function Home() {
                   }}
                   key={entity.id}
                   aria-label={entity.commonSlot !== undefined && entity.species ? speciesProfile(entity.species).name : undefined}
+                  data-gait={entity.species && fishMotion[entity.species].gait}
                   data-common-fish={entity.commonSlot !== undefined || undefined}
                   data-alert-swimmer={entity.alertSwimmer || undefined}
                   className={`entity ${entity.kind === "rock" ? "reef-stone" : entity.kind} ${dangerous ? "dangerous" : "safe"}`}
                   style={{
                     left: 0,
                     top: 0,
-                    transform: `translate3d(${entity.x - snapshot.cameraLeft}vw, ${screenY(entity.y, snapshot.player.y)}vh, 0) translate(-50%, -50%)`,
+                    transform: `translate3d(${entity.x - snapshot.cameraLeft}cqw, ${screenY(entity.y, snapshot.player.y)}cqh, 0) translate(-50%, -50%)`,
+                    "--beat": entity.species && `${fishMotion[entity.species].beat}s`,
                     width: entity.kind === "treasure" ? 90 : entity.kind === "fish" ? "var(--npc-width, var(--metre))" : entity.size,
                     height: entity.kind === "treasure" ? 78 : entity.kind === "fish" ? "calc(var(--npc-width, var(--metre)) * .64)" : entity.size * 0.64,
-                  }}
+                  } as React.CSSProperties}
                 >
                   {entity.kind === "fossil" && <span className="food-glyph">🐚</span>}
                   {entity.kind === "rock" && <span className="food-glyph">🪨</span>}
@@ -1386,12 +1464,7 @@ export default function Home() {
                 <div
                   className="joystick"
                   onPointerDown={beginJoystickPointer}
-                  onPointerMove={moveJoystickPointer}
-                  onPointerUp={endJoystickPointer}
-                  onPointerCancel={endJoystickPointer}
-                  onLostPointerCapture={(event) => {
-                    if (activeJoystickPointerRef.current === event.pointerId) releaseStick();
-                  }}
+                  ref={joystickRef}
                   aria-label="方向控制摇杆"
                   role="application"
                   data-game-control
@@ -1609,11 +1682,6 @@ export default function Home() {
             onClose={() => setLibraryOpen(false)} />
         )}
 
-        <div className="rotate-notice">
-          <span>↻</span>
-          <strong>转动手机，横屏冒险</strong>
-          <small>大海横着看更精彩</small>
-        </div>
       </section>
     </main>
   );

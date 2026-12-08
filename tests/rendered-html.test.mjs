@@ -247,9 +247,15 @@ test("ordinary fish change direction independently and return from the edge", ()
   assert.ok(patrolVelocity(4, 0, 2, 50, 99).y < 0);
 });
 
-test("each local fish has an animated sprite", async () => {
-  for (const id of ["anchovy", "crucian", "grasscarp", "jackmackerel", "mullet", "silvercarp"]) {
+const newRiverFish = ["topmouthgudgeon", "rosebitterling", "weatherloach", "commoncarp", "yellowcatfish"];
+const newSeaFish = ["gizzardshad", "silverpomfret", "yellowcroaker", "blackporgy", "spanishmackerel"];
+
+test("each local fish has a knowledge portrait and an animated sprite", async () => {
+  const species = ["anchovy", "crucian", "grasscarp", "jackmackerel", "mullet", "silvercarp", ...newRiverFish, ...newSeaFish];
+  for (const id of species) {
+    const portrait = await readFile(new URL(`../public/fish/${id}.webp`, import.meta.url));
     const sprite = await readFile(new URL(`../public/fish/${id}-swim.webp`, import.meta.url));
+    assert.equal(portrait.toString("ascii", 8, 12), "WEBP", id);
     assert.equal(sprite.toString("ascii", 8, 12), "WEBP");
     assert.ok(sprite.includes(Buffer.from("ANMF")), id);
   }
@@ -281,17 +287,59 @@ test("approach triggers a committed dodge with recovery time and room to turn at
 
 test("common NPC slots spawn animated local fish at every player level and on replacement", async () => {
   const { makeFish, commonFishCount } = await import("../app/game-entities.ts");
-  for (const habitat of ["river", "sea"]) {
-    const roster = habitat === "river" ? ["crucian", "silvercarp", "grasscarp"] : ["anchovy", "mullet", "jackmackerel"];
+  const riverSchool = ["crucian", "silvercarp", "grasscarp", ...newRiverFish.slice(0, 2)];
+  const coastalSchool = ["anchovy", "mullet", "jackmackerel", ...newSeaFish.slice(0, 2)];
+  for (const [region, roster] of [["zhejiang", riverSchool], ["pearl", riverSchool],
+    ["bohai", coastalSchool], ["yellow", coastalSchool], ["east", coastalSchool], ["south", coastalSchool]]) {
     for (const level of [1, 11]) {
       for (let slot = 0; slot < commonFishCount; slot++) {
-        const fish = makeFish(slot + 20, slot, 1000, level, habitat);
+        const fish = makeFish(slot + 20, slot, 1000, level, region);
         assert.equal(fish.kind, "fish");
         assert.equal(fish.commonSlot, slot);
-        assert.equal(fish.species, roster[slot % roster.length]);
-        assert.equal(fish.level, [1, 1, 2][slot % 3]);
+        assert.equal(fish.species, roster[slot]);
+        assert.equal(fish.level, [1, 1, 2, 1, 1][slot]);
         assert.ok(fish.swim.velocity.x < 0);
       }
     }
   }
+});
+
+test("the new native fish are present at launch in their waters and roaming replacements use the full roster", async () => {
+  const { makeFish, commonFishCount, roamingFishCount } = await import("../app/game-entities.ts");
+  const openingCount = commonFishCount + roamingFishCount;
+  for (const [region, id] of [["zhejiang", "topmouthgudgeon"], ["east", "gizzardshad"]]) {
+    const opener = makeFish(4, 3, 0, 1, region);
+    assert.equal(opener.species, id);
+    assert.ok(screenY(opener.y, 52) > 0 && screenY(opener.y, 52) < 100, id);
+  }
+  const spawn = (region, count) => Array.from({ length: count }, (_, index) =>
+    makeFish(100 + index * 2, index, 0, 1, region).species);
+  for (const region of ["zhejiang", "pearl"]) {
+    const opening = spawn(region, openingCount);
+    assert.ok(newRiverFish.every(id => opening.includes(id)), region);
+    assert.ok(newSeaFish.every(id => !opening.includes(id)), region);
+  }
+  for (const region of ["bohai", "yellow", "east"]) {
+    const opening = spawn(region, openingCount);
+    assert.ok(newSeaFish.every(id => opening.includes(id)), region);
+    assert.ok(newRiverFish.every(id => !opening.includes(id)), region);
+    assert.ok(spawn(region, openingCount + 4).slice(openingCount).includes("whitetip"), region);
+  }
+  const south = spawn("south", openingCount + 10);
+  for (const id of ["gizzardshad", "silverpomfret", "blackporgy"]) assert.ok(south.includes(id));
+  for (const id of ["yellowcroaker", "spanishmackerel"]) assert.ok(!south.includes(id));
+});
+
+test("predators warn, commit to one strike direction, recover and respect their cooldown", async () => {
+  const { predatorAction } = await import("../app/ocean-rules.ts");
+  const warning = predatorAction(undefined, 100, 8, 1, .5, 1);
+  assert.equal(warning.action, "warn");
+  const strike = predatorAction(warning.attack, 700, -8, -1, .5, 1);
+  assert.equal(strike.action, "strike");
+  assert.ok(strike.velocity.x > 0, "moving past the predator must beat its committed direction");
+  assert.ok(strike.velocity.x > warning.velocity.x * 10);
+  assert.equal(predatorAction(strike.attack, 1500, -8, -1, .5, 1).action, "recover");
+  assert.equal(predatorAction(strike.attack, 3399, -8, -1, .5, 1).action, "recover");
+  assert.equal(predatorAction(strike.attack, 3400, -8, -1, .5, 1).action, "warn");
+  assert.equal(predatorAction(undefined, 100, 60, 30, .5, 1), undefined);
 });

@@ -98,3 +98,20 @@ export function evasionOnApproach(
     rise: y < 8 ? 1 : y > 92 ? -1 : dy > 0 ? -1 : 1,
   };
 }
+
+// Lock the strike vector at the warning so a sideways dodge can beat the attack.
+export function predatorAction(previous: { start: number; x: number; y: number } | undefined,
+  now: number, dx: number, dy: number, slopeScale: number, pace: number) {
+  const lateral = dx * slopeScale;
+  const range = Math.hypot(lateral, dy);
+  let attack = previous;
+  if ((!attack || now - attack.start >= 3300) && range < 7.5 && range > .01) {
+    const speed = 19 * pace;
+    attack = { start: now, x: dx * slopeScale / range * speed, y: dy / range * speed * slopeScale };
+  }
+  if (!attack) return;
+  const age = now - attack.start;
+  if (age < 600) return { attack, action: "warn" as const, velocity: { x: attack.x * .06, y: attack.y * .06 } };
+  if (age < 1400) return { attack, action: "strike" as const, velocity: { x: attack.x, y: attack.y } };
+  if (age < 3300) return { attack, action: "recover" as const };
+}
