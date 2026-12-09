@@ -2982,3 +2982,60 @@ button {
   .ocean::before, .bubble-field i { animation: none; }
   .game-shell :is(.hud, .joystick, .skill-button, .level-pill) { backdrop-filter: none; }
 }
+
+/* Chinese brand lockup and the learning purpose share the same browsing flow. */
+.browse-shell .brand-lockup h1 {
+  color: #fff5c5;
+  font-style: normal;
+  font-size: clamp(48px, 7.6cqw, 94px);
+  letter-spacing: .12em;
+  line-height: 1.2;
+  text-indent: .12em;
+  -webkit-text-stroke: 1px #07527e;
+  text-shadow: 0 4px 0 #087090, 0 9px 22px #03385866;
+}
+.browse-shell .brand-lockup p {
+  max-width: 100%;
+  font-size: clamp(12px, 1.5cqw, 18px);
+  letter-spacing: .05em;
+  line-height: 1.6;
+}
+.brand-blessing {
+  display: block;
+  margin-top: 10px;
+  color: #fff1b3;
+  font-size: 13px;
+  letter-spacing: .18em;
+  line-height: 1.6;
+}
+.brand-story {
+  position: relative;
+  z-index: 4;
+  width: min(100%, 420px);
+  padding: 9px 16px;
+  margin-top: 10px;
+  border: 1px solid #b5eee159;
+  border-radius: 16px;
+  color: #e4fff8;
+  background: #06496bdb;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.brand-story summary { cursor: pointer; text-align: center; padding: 3px; }
+.brand-story summary:focus-visible { outline: 2px solid #fff1b3; outline-offset: 3px; }
+.brand-story p { margin: 10px 0 3px; }
+.collection-intro, .ecology-note {
+  width: min(100%, 940px);
+  margin: 0;
+  color: #ddf5f0;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.ecology-note { padding: 10px 16px; border-top: 1px solid #b5eee159; }
+@container game (max-width: 1000px) or (max-height: 600px) {
+  .browse-shell .brand-lockup h1 { font-size: clamp(38px, 10cqw, 64px); }
+  .browse-shell .brand-lockup p { padding: 7px 12px; }
+  .browse-shell .brand-story { width: 100%; margin: 0; }
+}

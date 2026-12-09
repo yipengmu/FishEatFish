@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { brand } from "./brand";
 
-const title = "Fish Eat Fish — 海底寻宝大冒险";
-const description = "操控中华鲟、扬子鳄等十位水域伙伴寻找秘宝。从浙江长兴和舟山出发，观察中国本土生物与远洋伙伴的外形，在图鉴中探究它们的家园。";
+const title = `${brand.name} — ${brand.subtitle}`;
+const description = brand.description;
 
 const deploymentUrl = process.env.VERCEL_URL
   ? new URL(`https://${process.env.VERCEL_URL}`)
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
     title,
     description,
     type: "website",
-    images: [{ url: "/og.png", width: 1672, height: 1001, alt: "Fish Eat Fish 海底寻宝大冒险" }],
+    images: [{ url: "/og.png", width: 1672, height: 1001, alt: `${brand.name}：${brand.tagline}` }],
   },
   twitter: {
     card: "summary_large_image",

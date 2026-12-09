@@ -9,7 +9,7 @@ export function WaterMap({ recommended, onEnter }: {
   return (
     <section className="water-map" aria-labelledby="water-map-title">
       <div className="water-map-heading">
-        <h2 id="water-map-title">出发水域</h2>
+        <h2 id="water-map-title">从浙江江河，走向中国近海</h2>
         <span>点击地图直接进入</span>
       </div>
       <div className="water-map-chart">

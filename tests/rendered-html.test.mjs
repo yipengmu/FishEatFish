@@ -26,16 +26,16 @@ async function render() {
   );
 }
 
-test("server-renders the finished Fish Eat Fish entry screen", async () => {
+test("server-renders the 江海有鱼 entry screen", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
 
   const html = await response.text();
-  assert.match(html, /<title>Fish Eat Fish — 海底寻宝大冒险<\/title>/i);
-  assert.match(html, /FISH<\/em> EAT FISH/);
-  assert.match(html, /选择水域伙伴/);
-  assert.match(html, /吃小鱼 · 长大 · 找秘宝/);
+  assert.match(html, /<title>江海有鱼 — 中国本土鱼类探索之旅<\/title>/i);
+  assert.match(html, /<h1>江海有鱼<\/h1>/);
+  assert.match(html, /出发，认识江海伙伴/);
+  assert.match(html, /认一条鱼 · 懂一片水域/);
   assert.match(html, /class="world-scroll"/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|Building your site/i);
 });
@@ -67,7 +67,8 @@ test("ships selectable fish, distinct skills, and moving reef gameplay", async (
   }
   assert.match(css, /transform: translate3d\(var\(--water-shift/);
   assert.match(css, /\.habitat-alligator \.skill-motion::before/);
-  assert.match(layout, /Fish Eat Fish — 海底寻宝大冒险/);
+  assert.match(layout, /brand\.name/);
+  assert.match(layout, /brand\.description/);
 });
 
 test("keeps mobile movement responsive from the first touch", async () => {

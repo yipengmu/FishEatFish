@@ -14,6 +14,7 @@ import { commonFishCount, fishMotion, makeFish, makeItem, roamingFishCount, WORL
 import QRCode from "qrcode";
 import { collectScenery, paintScenery, type SceneryNodes } from "./scenery-camera";
 import { createSpaceControl } from "./space-control";
+import { brand } from "./brand";
 
 type Stage = "menu" | "select" | "playing" | "paused" | "over" | "won" | "swallowed";
 type Snapshot = {
@@ -1270,7 +1271,7 @@ export default function Home() {
         ref={oceanRef}
         data-region={snapshot.region}
         className={`ocean stage-${stage} habitat-${selectedFish} ${habitat === "river" ? "freshwater" : ""} ${skillActive ? "skill-active" : ""}`}
-        aria-label="Fish Eat Fish 游戏区"
+        aria-label={`${brand.name}游戏区`}
         onPointerDown={(event) => {
           if (stageRef.current !== "playing") return;
           const target = event.target as HTMLElement;
@@ -1543,9 +1544,10 @@ export default function Home() {
             <div className="menu-fish school-two"><Fish species="coral" /></div>
             <div className="menu-content">
               <div className="brand-lockup">
-                <span className="eyebrow">江海生物探险</span>
-                <h1><em>FISH</em> EAT FISH</h1>
-                <p>从浙江的江海出发</p>
+                <span className="eyebrow">{brand.subtitle}</span>
+                <h1>{brand.name}</h1>
+                <p>{brand.tagline}</p>
+                <span className="brand-blessing">{brand.blessing}</span>
               </div>
               <div className="hero-fish"><Fish player="sturgeon" /></div>
               <div className="creator-credit" aria-label="作者穆宁">
@@ -1562,9 +1564,9 @@ export default function Home() {
               <div className="pc-qr-card" aria-label="手机扫码进入游戏">
                 <div className="pc-qr-main">
                   <div className="pc-qr-copy">
-                    <span>手机一起玩</span>
+                    <span>把江海探索装进口袋</span>
                     <strong>扫码进入</strong>
-                    <small>用手机打开海底冒险</small>
+                    <small>用手机打开{brand.name}</small>
                   </div>
                   <div className="pc-qr-frame">
                     <canvas
@@ -1579,15 +1581,20 @@ export default function Home() {
               <div className="mission-card">
                 <span className="mission-icon">★</span>
                 <div>
-                  <small>今日冒险</small>
-                  <strong>吃小鱼 · 长大 · 找秘宝</strong>
+                  <small>今日探索</small>
+                  <strong>认一条鱼 · 懂一片水域</strong>
                 </div>
               </div>
               <button type="button" className="start-button" onClick={() => setStage("select")}>
-                <span>选择水域伙伴</span>
+                <span>出发，认识江海伙伴</span>
                 <b>➤</b>
               </button>
               <button type="button" className="library-entry" onClick={() => setLibraryOpen(true)}>翻开江海生物知识库 ↗</button>
+              <details className="brand-story">
+                <summary>为什么叫“{brand.name}”？</summary>
+                <p>{brand.story}</p>
+                <p>从认出一条鱼开始，了解它的家园，学习怎样保护它。插图由 AI 辅助绘制，科普知识可在资料出处中查阅。</p>
+              </details>
               <div className="menu-footer">
                 <span>最高分 {bestScore}</span>
                 <span>拖动摇杆控制方向</span>
@@ -1601,7 +1608,7 @@ export default function Home() {
             <header className="select-header">
               <button type="button" className="select-back" onClick={() => setStage("menu")} aria-label="返回首页">‹</button>
               <div className="select-title">
-                <span>江海生物图鉴</span>
+                <span>{brand.name} · 江海生物图鉴</span>
                 <h1>选择你的水域伙伴</h1>
               </div>
               <span className="select-count">图鉴 <strong>{FISH_CHOICES.filter(fish => discoveries.includes(fish.id)).length}</strong> / {FISH_CHOICES.length}</span>
@@ -1615,6 +1622,13 @@ export default function Home() {
                 </button>
               )}
             </nav>
+            <p className="collection-intro">
+              {selectedFishInfo.collection === "中国水域"
+                ? "从本土鱼类开始，也认识同一水域的其他伙伴。观察外形、食性与家园，学习保护知识。"
+                : selectedFishInfo.collection === "远洋伙伴"
+                  ? "把好奇心带向外海，认识更广阔水域的生命。鲸是哺乳动物，鲨是鱼类，看看它们有什么不同。"
+                  : "延伸探索史前海洋。这里的伙伴来自化石研究与复原想象，不是今天江海中的本土鱼类。"}
+            </p>
             <nav className="fish-roster" aria-label="可选择的伙伴">
               {FISH_CHOICES.filter(fish => fish.collection === selectedFishInfo.collection).map((fish) => (
                 <button
@@ -1662,7 +1676,7 @@ export default function Home() {
                 </aside>
                 <button type="button" className="launch-button" onClick={() => resetGame(defaultRegion)}>
                   <span>带上 {selectedFishInfo.name} · {waterRegions[defaultRegion].name}</span>
-                  <strong>开始冒险</strong>
+                  <strong>开始探索</strong>
                   <b aria-hidden="true">➤</b>
                 </button>
               </div>
@@ -1670,6 +1684,7 @@ export default function Home() {
 
 
             <WaterMap recommended={defaultRegion} onEnter={resetGame} />
+            <p className="ecology-note">游动、吞吃和技能是游戏设定。真实鱼类有不同食性；保护鱼类，也要保护它们生活的水域。</p>
 
           </div>
         )}

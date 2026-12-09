@@ -1,8 +1,12 @@
-# vinext-starter
+# 江海有鱼
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+中国本土鱼类探索之旅。从浙江出发，沿钱塘江走向河口与近海，再把好奇心带向外海。通过游玩、物种观察、图鉴和知识问答，认识鱼类的外形、食性与栖息环境，学习鱼类及水域保护知识。
+
+“江”呼应浙江与钱塘江，“海”连接近海和更远的探索。“江海有鱼，年年有余”既是一句吉祥祝福，也寄托着江海常有生命相伴的愿望。产品名称、定位及介绍统一维护在 `app/brand.ts`。
+
+AI 辅助绘制科普示意插图，知识卡保留资料出处。吞吃、成长与技能属于游戏设定，真实鱼类具有不同食性；远洋、史前生物为延伸内容，按类别区分。
+
+技术基于 [vinext](https://github.com/cloudflare/vinext)、React、TypeScript 和 CSS，保留可选的 Cloudflare D1 与 Drizzle 支持。
 
 ## Prerequisites
 

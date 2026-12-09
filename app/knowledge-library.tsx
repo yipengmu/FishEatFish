@@ -1,4 +1,5 @@
 "use client";
+import { brand } from "./brand";
 
 import { useEffect, useRef, useState } from "react";
 import { oceanKnowledge, type KnowledgeCard } from "./ocean-knowledge";
@@ -77,7 +78,7 @@ export function KnowledgeLibrary({ initialId = "river", onClose }: {
         }}>
         <header className="knowledge-header">
           <div>
-            <span className="knowledge-eyebrow">从家乡出发，认识江海</span>
+            <span className="knowledge-eyebrow">{brand.name} · 从认识到守护</span>
             <h2 id="knowledge-title">江海生物知识库</h2>
           </div>
           <button type="button" className="knowledge-close" onClick={onClose} aria-label="关闭知识库">×</button>
@@ -141,7 +142,7 @@ export function KnowledgeLibrary({ initialId = "river", onClose }: {
           </article>
         </div>
         <footer className="knowledge-footer">
-          <span>钱塘江 · 杭州湾 · 舟山 · 东海</span>
+          <span>从钱塘江走向近海，把好奇心带向外海。认识鱼类，也认识它们需要的家园。</span>
         </footer>
       </div>
     </div>
