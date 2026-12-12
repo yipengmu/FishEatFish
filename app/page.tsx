@@ -1061,18 +1061,19 @@ export default function Home() {
 
   useEffect(() => {
     const keyState = new Set<string>();
+    const pauseGame = () => {
+      if (stageRef.current !== "playing") return;
+      stageRef.current = "paused";
+      setStage("paused");
+      keyState.clear();
+      inputRef.current = { x: 0, y: 0 };
+      paintStick(inputRef.current);
+    };
     const space = createSpaceControl({
       skill: () => {
         if (stageRef.current === "playing") activateSkill();
       },
-      pause: () => {
-        if (stageRef.current !== "playing") return;
-        stageRef.current = "paused";
-        setStage("paused");
-        keyState.clear();
-        inputRef.current = { x: 0, y: 0 };
-        paintStick(inputRef.current);
-      },
+      pause: pauseGame,
     });
     const updateKeys = () => {
       const x = Number(keyState.has("ArrowRight") || keyState.has("d")) -
@@ -1085,6 +1086,12 @@ export default function Home() {
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (libraryOpen || stageRef.current === "won") return;
+      if (event.key === "Escape" && stageRef.current === "playing") {
+        event.preventDefault();
+        space.cancel();
+        pauseGame();
+        return;
+      }
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "w", "a", "s", "d"].includes(event.key)) {
         event.preventDefault();
         keyState.add(event.key);
@@ -1479,7 +1486,7 @@ export default function Home() {
                 <div>
                   <strong>{selectedFishInfo.skill} · 短按空格或点技能</strong>
                   <small>{selectedFishInfo.effect}</small>
-                  <small>长按空格暂停</small>
+                  <small>长按空格或按 ESC 暂停</small>
                 </div>
               </div>
             )}
@@ -1589,7 +1596,6 @@ export default function Home() {
                 <span>出发，认识江海伙伴</span>
                 <b>➤</b>
               </button>
-              <button type="button" className="library-entry" onClick={() => setLibraryOpen(true)}>翻开江海生物知识库 ↗</button>
               <details className="brand-story">
                 <summary>为什么叫“{brand.name}”？</summary>
                 <p>{brand.story}</p>
@@ -1608,7 +1614,6 @@ export default function Home() {
             <header className="select-header">
               <button type="button" className="select-back" onClick={() => setStage("menu")} aria-label="返回首页">‹</button>
               <div className="select-title">
-                <span>{brand.name} · 江海生物图鉴</span>
                 <h1>选择你的水域伙伴</h1>
               </div>
               <span className="select-count">图鉴 <strong>{FISH_CHOICES.filter(fish => discoveries.includes(fish.id)).length}</strong> / {FISH_CHOICES.length}</span>
@@ -1622,13 +1627,6 @@ export default function Home() {
                 </button>
               )}
             </nav>
-            <p className="collection-intro">
-              {selectedFishInfo.collection === "中国水域"
-                ? "从本土鱼类开始，也认识同一水域的其他伙伴。观察外形、食性与家园，学习保护知识。"
-                : selectedFishInfo.collection === "远洋伙伴"
-                  ? "把好奇心带向外海，认识更广阔水域的生命。鲸是哺乳动物，鲨是鱼类，看看它们有什么不同。"
-                  : "延伸探索史前海洋。这里的伙伴来自化石研究与复原想象，不是今天江海中的本土鱼类。"}
-            </p>
             <nav className="fish-roster" aria-label="可选择的伙伴">
               {FISH_CHOICES.filter(fish => fish.collection === selectedFishInfo.collection).map((fish) => (
                 <button
@@ -1658,6 +1656,13 @@ export default function Home() {
               </section>
 
               <div className="fish-profile-actions">
+                <p className="collection-intro">
+                  {selectedFishInfo.collection === "中国水域"
+                    ? "从本土鱼类开始，也认识同一水域的其他伙伴。观察外形、食性与家园，学习保护知识。"
+                    : selectedFishInfo.collection === "远洋伙伴"
+                      ? "把好奇心带向外海，认识更广阔水域的生命。鲸是哺乳动物，鲨是鱼类，看看它们有什么不同。"
+                      : "延伸探索史前海洋。这里的伙伴来自化石研究与复原想象，不是今天江海中的本土鱼类。"}
+                </p>
                 <aside className="fish-profile">
                   <div className="profile-title">
                     <div>
@@ -1666,14 +1671,17 @@ export default function Home() {
                     </div>
                     <b>{discoveries.includes(selectedFish) ? "已收录" : "待探索"}</b>
                   </div>
-                  <p className="nature-note">{selectedFishInfo.fact}</p>
-                  <button type="button" className="profile-read" onClick={() => setLibraryOpen(true)}>观察细节与资料出处 ↗</button>
+                  <div className="profile-summary">
+                    <p className="nature-note" title={selectedFishInfo.fact}>{selectedFishInfo.fact}</p>
+                    <button type="button" className="profile-read" onClick={() => setLibraryOpen(true)}>观察细节与资料出处 ↗</button>
+                  </div>
                   <div className="skill-card">
                     <span className={`skill-emblem emblem-${selectedFish}`}>{selectedFishInfo.icon}</span>
                     <div><small>游戏技能</small><strong>{selectedFishInfo.skill}</strong><p>{selectedFishInfo.effect}</p></div>
                     <span className="cooldown-label">{selectedFishInfo.cooldown}s</span>
                   </div>
                 </aside>
+                <WaterMap recommended={defaultRegion} onEnter={resetGame} />
                 <button type="button" className="launch-button" onClick={() => resetGame(defaultRegion)}>
                   <span>带上 {selectedFishInfo.name} · {waterRegions[defaultRegion].name}</span>
                   <strong>开始探索</strong>
@@ -1681,10 +1689,6 @@ export default function Home() {
                 </button>
               </div>
             </div>
-
-
-            <WaterMap recommended={defaultRegion} onEnter={resetGame} />
-            <p className="ecology-note">游动、吞吃和技能是游戏设定。真实鱼类有不同食性；保护鱼类，也要保护它们生活的水域。</p>
 
           </div>
         )}
